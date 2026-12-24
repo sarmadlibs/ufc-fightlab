@@ -6,7 +6,9 @@ mini dataset, confidence hard caps, no-leakage in relearn (walk-forward
 Platt + promotion guard), and Monte Carlo sanity.
 """
 import json
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -362,6 +364,352 @@ class GroqTests(unittest.TestCase):
         agree = disagreement_penalty(base, 0.7, 0.68)
         self.assertFalse(agree["crosscheck_disagreement"])
         self.assertEqual(agree["score"], base["score"])
+
+
+ENGINE_DIR = Path(__file__).parent
+SAMPLE_ODDS = ENGINE_DIR / "sample_odds_mma.json"
+GARCIA_EVENT = "086f668a953e33488ccbe3902b5d3abb"
+
+
+class OddsApiAdapterTests(unittest.TestCase):
+    def setUp(self):
+        from adapters import OddsApiAdapter
+        self.adapter = OddsApiAdapter(api_key="test-key")
+        self.events = self.adapter.load_payload(
+            json.loads(SAMPLE_ODDS.read_text()))
+
+    def test_sample_event_and_priced_counts(self):
+        raw = json.loads(SAMPLE_ODDS.read_text())
+        self.assertEqual(len(raw["data"]), 36)   # all events in sample
+        self.assertEqual(len(self.events), 8)    # only 8 carry DK prices
+        self.assertEqual(
+            len(self.adapter.get_events("mma_mixed_martial_arts")), 8)
+        self.assertEqual(self.adapter.get_events("basketball_nba"), [])
+
+    def test_known_price_garcia_vs_rodriguez(self):
+        ev = next(e for e in self.events if e["id"] == GARCIA_EVENT)
+        self.assertEqual(ev["starts_at"], "2027-01-16T22:00:00Z")
+        prices = {s["name"]: s["american"] for s in ev["sides"]}
+        self.assertEqual(prices["Steve Garcia Jr."], -135)
+        self.assertEqual(prices["Yair Rodriguez"], 114)
+        dec = {s["name"]: s["decimal"] for s in ev["sides"]}
+        self.assertAlmostEqual(dec["Steve Garcia Jr."], 1 + 100 / 135)
+        self.assertAlmostEqual(dec["Yair Rodriguez"], 2.14)
+        snap = self.adapter.get_snapshots(GARCIA_EVENT)
+        self.assertEqual(len(snap), 1)
+        self.assertEqual(snap[0]["book"], "draftkings")
+
+    def test_unpriced_events_are_skipped(self):
+        raw = json.loads(SAMPLE_ODDS.read_text())
+        unpriced = next(e for e in raw["data"] if not e["bookmakers"])
+        self.assertEqual(self.adapter.get_snapshots(unpriced["id"]), [])
+        self.assertNotIn(unpriced["id"],
+                         [e["id"] for e in self.events])
+
+    def test_usage_counters_parsed(self):
+        self.assertEqual(self.adapter.usage["requests_used"], 1)
+        self.assertEqual(self.adapter.usage["requests_remaining"], 499)
+
+    def test_fetch_uses_injected_transport_no_network(self):
+        from adapters import OddsApiAdapter
+        raw = json.loads(SAMPLE_ODDS.read_text())
+        seen = {}
+
+        def transport(url):
+            seen["url"] = url
+            return ({"x-requests-used": "12",
+                     "x-requests-remaining": "488",
+                     "x-requests-last": "1"}, raw["data"])
+
+        adapter = OddsApiAdapter(api_key="test-key", transport=transport)
+        events = adapter.fetch("mma_mixed_martial_arts")
+        self.assertEqual(len(events), 8)
+        self.assertIn("bookmakers=draftkings", seen["url"])
+        self.assertEqual(adapter.usage["requests_used"], 12)
+
+    def test_fetch_without_key_raises(self):
+        import os
+        from adapters import OddsApiAdapter
+        saved = os.environ.pop("ODDS_API_KEY", None)
+        try:
+            adapter = OddsApiAdapter(api_key=None)
+            adapter.api_key = None  # ignore any local .env in this test
+            with self.assertRaises(RuntimeError):
+                adapter.fetch("mma_mixed_martial_arts")
+        finally:
+            if saved is not None:
+                os.environ["ODDS_API_KEY"] = saved
+
+
+class CreditGuardTests(unittest.TestCase):
+    def test_api_used_counter_is_authoritative(self):
+        from runner import CreditGuard
+        with tempfile.TemporaryDirectory() as td:
+            guard = CreditGuard(str(Path(td) / "credits.json"), limit=450)
+            self.assertEqual(guard.record({"requests_used": 449}), 449)
+            self.assertFalse(guard.exhausted)
+            guard.record({"requests_used": 450})
+            self.assertTrue(guard.exhausted)
+
+    def test_deltas_accumulate_and_persist(self):
+        from runner import CreditGuard
+        with tempfile.TemporaryDirectory() as td:
+            path = str(Path(td) / "credits.json")
+            guard = CreditGuard(path, limit=450)
+            guard.record({"requests_last": 3})
+            guard.record({"requests_last": 2})
+            self.assertEqual(guard.used, 5)
+            self.assertEqual(CreditGuard(path, limit=450).used, 5)
+
+
+class RunnerIntegrationTests(unittest.TestCase):
+    def _probs_file(self, td):
+        probs = {"model_version": "fightlab-test-bridge",
+                 "probabilities": {GARCIA_EVENT: {
+                     "Steve Garcia Jr.": 0.75, "Yair Rodriguez": 0.25}}}
+        path = Path(td) / "probs.json"
+        path.write_text(json.dumps(probs))
+        return path
+
+    def test_once_sample_no_probs_no_picks(self):
+        from runner import run_once
+        with tempfile.TemporaryDirectory() as td:
+            db = str(Path(td) / "test.db")
+            summary = run_once(db, "mma_mixed_martial_arts",
+                               sample_path=str(SAMPLE_ODDS))
+            self.assertEqual(summary["source"], "SAMPLE")
+            self.assertEqual(summary["snapshots"], 8)
+            self.assertEqual(summary["picks_locked"], 0)
+            self.assertEqual(summary["no_model_price"], 8)
+            led = Ledger(db)
+            snaps = led.conn.execute(
+                "SELECT COUNT(*) c FROM odds_snapshots").fetchone()["c"]
+            self.assertEqual(snaps, 8)
+            self.assertEqual(led.all_picks(), [])
+            notes = Path(td, "runner_notes.jsonl").read_text()
+            self.assertIn("no_model_price", notes)
+            led.close()
+
+    def test_once_with_probs_locks_and_settles(self):
+        from runner import run_once, settle_scores
+        with tempfile.TemporaryDirectory() as td:
+            db = str(Path(td) / "test.db")
+            probs_path = self._probs_file(td)
+            from runner import load_probabilities
+            probs, version = load_probabilities(str(probs_path))
+            summary = run_once(db, "mma_mixed_martial_arts", probs=probs,
+                               model_version=version,
+                               sample_path=str(SAMPLE_ODDS))
+            self.assertEqual(summary["picks_locked"], 1)
+            led = Ledger(db)
+            picks = led.all_picks()
+            self.assertEqual(len(picks), 1)
+            self.assertEqual(picks[0]["selection"], "Steve Garcia Jr.")
+            self.assertEqual(picks[0]["lane"], "fightlab")
+            # 0.75 prob, capped at 2% of $1000 -> $20 stake.
+            self.assertAlmostEqual(picks[0]["stake"], 20.00)
+            self.assertGreaterEqual(picks[0]["edge"], 0.04)
+            led.close()
+            out = settle_scores(db, str(ENGINE_DIR / "scores_fixture.json"))
+            self.assertEqual(out["settled"], 1)
+            led = Ledger(db)
+            bets = led.settled_bets(lane="fightlab")
+            self.assertEqual(len(bets), 1)
+            self.assertEqual(bets[0]["result"], "win")
+            # $20 at decimal 1.7407 -> profit 20 * 0.7407 = 14.81.
+            self.assertAlmostEqual(bets[0]["profit"], 14.81, places=2)
+            led.close()
+
+
+class RefreshDataTests(unittest.TestCase):
+    """refresh_data.py: overlay import dedupe + merge, base untouched."""
+
+    def _base(self):
+        return {
+            "fighters": [
+                {"name": "Alpha One", "id": "a" * 16, "dob": "1990-01-01",
+                 "ht": 72, "wt": 155, "reach": 72, "stance": "Orthodox",
+                 "nick": None},
+                {"name": "Beta Two", "id": "b" * 16, "dob": "1991-01-01",
+                 "ht": 70, "wt": 155, "reach": 70, "stance": "Southpaw",
+                 "nick": None},
+            ],
+            "events": [{"name": "UFC Base", "id": "c" * 16,
+                        "date": "2026-12-01", "location": "Las Vegas"}],
+            "fights": [{"e": 0, "a": 0, "b": 1, "w": 1, "div": "Lightweight",
+                        "method": "Decision", "r": 3, "t": 300, "sec": 900,
+                        "n": 3, "id": "d" * 16, "x": [1] * 22,
+                        "y": [1] * 22, "detail": "", "ref": ""}],
+        }
+
+    def _scores_payload(self):
+        return {"data": [
+            # Duplicate of the base bout (same pair, same date).
+            {"id": "s1", "sport_key": "mma_mixed_martial_arts",
+             "commence_time": "2026-12-01T22:00:00Z", "completed": True,
+             "home_team": "Alpha One", "away_team": "Beta Two",
+             "scores": [{"name": "Alpha One", "score": "1"},
+                        {"name": "Beta Two", "score": "0"}]},
+            # Genuinely new bout, with a brand-new fighter.
+            {"id": "s2", "sport_key": "mma_mixed_martial_arts",
+             "commence_time": "2026-12-19T22:00:00Z", "completed": True,
+             "home_team": "Gamma Three", "away_team": "Alpha One",
+             "scores": [{"name": "Gamma Three", "score": "1"},
+                        {"name": "Alpha One", "score": "0"}]},
+            # Not final: must be skipped.
+            {"id": "s3", "sport_key": "mma_mixed_martial_arts",
+             "commence_time": "2026-12-26T22:00:00Z", "completed": False,
+             "home_team": "Alpha One", "away_team": "Beta Two",
+             "scores": None},
+        ]}
+
+    def test_import_dedupe_and_new_fighter(self):
+        import refresh_data as rd
+        with tempfile.TemporaryDirectory() as td:
+            scores = Path(td) / "scores.json"
+            scores.write_text(json.dumps(self._scores_payload()))
+            base = self._base()
+            overlay = rd.empty_overlay()
+            s = rd.import_scores(str(scores), base, overlay)
+            self.assertEqual(s["added"], 1)
+            self.assertEqual(s["skipped_duplicate"], 1)
+            self.assertEqual(s["skipped_not_final"], 1)
+            self.assertEqual(s["new_fighters"], ["Gamma Three"])
+            self.assertEqual(len(base["fights"]), 1)  # base untouched
+            bout = overlay["fights"][0]
+            self.assertEqual(bout["w"], 1)  # home fighter won
+            gamma = next(f for f in overlay["fighters"]
+                         if f["name"] == "Gamma Three")
+            self.assertIsNone(gamma["dob"])  # minimal tolerated bio
+            # Second import of the same payload adds nothing.
+            s2 = rd.import_scores(str(scores), base, overlay)
+            self.assertEqual(s2["added"], 0)
+            self.assertEqual(s2["skipped_duplicate"], 2)
+
+    def test_merge_overlay_bout_appears_base_file_unchanged(self):
+        import refresh_data as rd
+        with tempfile.TemporaryDirectory() as td:
+            base_path = Path(td) / "history.json"
+            base_path.write_text(json.dumps(self._base()))
+            before = base_path.read_bytes()
+            scores = Path(td) / "scores.json"
+            scores.write_text(json.dumps(self._scores_payload()))
+            base = rd.load_json(base_path)
+            overlay = rd.empty_overlay()
+            rd.import_scores(str(scores), base, overlay)
+            merged_path = Path(td) / "merged.json"
+            merged = rd.write_merged(base, overlay, merged_path)
+            self.assertEqual(len(merged["fights"]), 2)
+            self.assertEqual(merged["overlay_fights_added"], 1)
+            names = [f["name"] for f in merged["fighters"]]
+            self.assertIn("Gamma Three", names)
+            new_bout = merged["fights"][-1]
+            self.assertEqual(
+                merged["fighters"][new_bout["a"]]["name"], "Gamma Three")
+            self.assertEqual(new_bout["w"], 1)
+            self.assertEqual(
+                merged["events"][new_bout["e"]]["date"], "2026-12-19")
+            self.assertEqual(base_path.read_bytes(), before)
+
+
+class DigestTests(unittest.TestCase):
+    def test_digest_smoke_on_fixture_db(self):
+        from digest import build_digest, main as digest_main
+        from simulator import run_replay
+        with tempfile.TemporaryDirectory() as td:
+            db = str(Path(td) / "test.db")
+            run_replay(str(ENGINE_DIR / "fixture_card.json"), db,
+                       str(Path(td) / "stream.jsonl"))
+            text = build_digest(
+                db, "2026-12-21",
+                credits_path=str(Path(td) / "no-credits.json"),
+                groq_usage_path=str(Path(td) / "no-groq.json"))
+            self.assertIn("Settled today: 11", text)
+            self.assertIn("+$16.92", text)
+            self.assertIn("**fightlab**", text)
+            self.assertIn("Gate: RED", text)
+            out_dir = Path(td) / "digests"
+            rc = digest_main(["--db", db, "--date", "2026-12-21",
+                              "--out-dir", str(out_dir)])
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / "2026-12-21.md").exists())
+
+
+REPO_DIR = ENGINE_DIR.parent / "ufc-fightlab"
+
+
+@unittest.skipUnless(shutil.which("node") and
+                     (REPO_DIR / "src" / "model.js").exists(),
+                     "needs node and the FightLab repo")
+class BridgeTests(unittest.TestCase):
+    """bridge.mjs: real FightLab model probabilities for the sample."""
+
+    def test_bridge_prices_garcia_vs_rodriguez(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "probs.json"
+            proc = subprocess.run(
+                ["node", str(ENGINE_DIR / "bridge.mjs"),
+                 "--odds", str(SAMPLE_ODDS), "--out", str(out)],
+                capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(out.read_text())
+            self.assertTrue(
+                data["model_version"].startswith("fightlab-weights"))
+            probs = data["probabilities"]
+            # All 8 priced sample events get a real model price.
+            self.assertEqual(len(probs), 8)
+            pair = probs[GARCIA_EVENT]
+            self.assertEqual(set(pair),
+                             {"Steve Garcia Jr.", "Yair Rodriguez"})
+            self.assertAlmostEqual(sum(pair.values()), 1.0, places=6)
+            self.assertTrue(all(0 < p < 1 for p in pair.values()))
+
+
+@unittest.skipUnless(shutil.which("node") and
+                     (REPO_DIR / "src" / "model.js").exists(),
+                     "needs node and the FightLab repo")
+class RetrainSmokeTests(unittest.TestCase):
+    """retrain.py on a small history slice: shape, registry, no writes
+    to the champion weights."""
+
+    def _slice(self, td):
+        full = json.loads((REPO_DIR / "src" / "history.json").read_text())
+        keep_events = {}
+        events = []
+        for i, e in enumerate(full["events"]):
+            if "2023-01-01" <= e["date"] <= "2024-12-31":
+                keep_events[i] = len(events)
+                events.append(e)
+        fights = [dict(f, e=keep_events[f["e"]]) for f in full["fights"]
+                  if f["e"] in keep_events]
+        path = Path(td) / "slice.json"
+        path.write_text(json.dumps({"fighters": full["fighters"],
+                                    "events": events, "fights": fights}))
+        return path
+
+    def test_retrain_smoke_small_slice(self):
+        from retrain import run_retrain
+        weights_path = REPO_DIR / "src" / "weights.json"
+        before = weights_path.read_bytes()
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "weights_challenger.json"
+            registry = Path(td) / "registry.json"
+            summary = run_retrain(
+                repo=REPO_DIR, history=self._slice(td), out=out,
+                registry=registry, dump_path=Path(td) / "dump.json",
+                max_iter=300, log=lambda *a: None)
+            payload = json.loads(out.read_text())
+            self.assertEqual(len(payload["win"]), 24)
+            self.assertEqual(len(payload["method"]), 3)
+            self.assertTrue(all(len(c) == 19 for c in payload["method"]))
+            self.assertGreater(payload["stats"]["total"]["n"], 0)
+            self.assertGreater(summary["trained"], 0)
+            reg = json.loads(registry.read_text())
+            self.assertEqual(reg["challenger"]["version"],
+                             summary["version"])
+            self.assertEqual(reg["challenger"]["status"], "shadow")
+            self.assertIsNotNone(reg["champion"])  # seeded, not replaced
+        self.assertEqual(weights_path.read_bytes(), before)
 
 
 if __name__ == "__main__":

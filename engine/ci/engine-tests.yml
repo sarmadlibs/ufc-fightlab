@@ -1,0 +1,49 @@
+# FightLab + Paper Engine tests.
+#
+# IMPORTANT: this file only takes effect when it lives at the REPO ROOT
+# in .github/workflows/engine-tests.yml. It is kept in engine/ci/ as
+# the source of truth; copy it to .github/workflows/ in the fork
+# (sarmadlibs/ufc-fightlab) to activate it:
+#
+#   mkdir -p .github/workflows
+#   cp engine/ci/engine-tests.yml .github/workflows/engine-tests.yml
+#
+# What it runs on every push: the FightLab repo build + its test
+# scripts, then the paper engine's full Python test suite.
+name: engine-tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: FightLab repo build
+        run: npm run build
+
+      - name: FightLab repo validate
+        run: npm run validate
+
+      - name: FightLab repo test scripts
+        run: |
+          for t in scripts/test-*.mjs; do
+            case "$t" in
+              *test-client*) echo "skipping $t (excluded per repo README)";;
+              *) echo "== $t"; node "$t";;
+            esac
+          done
+
+      - name: Paper engine tests
+        run: python3 engine/run_tests.py

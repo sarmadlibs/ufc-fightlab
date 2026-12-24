@@ -1,0 +1,73 @@
+{
+  "champion": {
+    "version": "fightlab-weights-2026-12-12",
+    "trained_through": "2026-12-12",
+    "metrics": {
+      "n": 1275,
+      "correct": 835,
+      "acc": 0.6549019607843137,
+      "brier": 0.21899531259175073,
+      "log": 0.628644823985169,
+      "conf": 0.6219181392537044,
+      "methodAcc": 0.5714285714285714,
+      "elo": 0.5450980392156862
+    },
+    "status": "champion"
+  },
+  "challenger": {
+    "version": "challenger-pure-python-2026-12-24",
+    "trained_through": "2023-12-16",
+    "metrics": {
+      "test": {
+        "n": 1275,
+        "correct": 835,
+        "acc": 0.6549019607843137,
+        "brier": 0.21902280923238618,
+        "log": 0.6287076643633634,
+        "conf": 0.6216961527623734,
+        "methodAcc": 0.5690737833594977,
+        "elo": 0.5450980392156862
+      },
+      "trained": 5292,
+      "history": "/home/hatch/workspace/sports-paper-trading-engine/ufc-fightlab/src/history.json"
+    },
+    "status": "shadow"
+  },
+  "history": [
+    {
+      "version": "fightlab-weights-2026-12-12",
+      "trained_through": "2026-12-12",
+      "metrics": {
+        "n": 1275,
+        "correct": 835,
+        "acc": 0.6549019607843137,
+        "brier": 0.21899531259175073,
+        "log": 0.628644823985169,
+        "conf": 0.6219181392537044,
+        "methodAcc": 0.5714285714285714,
+        "elo": 0.5450980392156862
+      },
+      "status": "champion"
+    },
+    {
+      "version": "challenger-pure-python-2026-12-24",
+      "trained_through": "2023-12-16",
+      "metrics": {
+        "test": {
+          "n": 1275,
+          "correct": 835,
+          "acc": 0.6549019607843137,
+          "brier": 0.21902280923238618,
+          "log": 0.6287076643633634,
+          "conf": 0.6216961527623734,
+          "methodAcc": 0.5690737833594977,
+          "elo": 0.5450980392156862
+        },
+        "trained": 5292,
+        "history": "/home/hatch/workspace/sports-paper-trading-engine/ufc-fightlab/src/history.json"
+      },
+      "status": "shadow"
+    }
+  ],
+  "promotions": []
+}

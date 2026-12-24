@@ -27,10 +27,43 @@ same gate. Nobody gets promoted on reputation.
 ## Run it
 
 ```bash
-python3 run_tests.py        # 28 tests, all should pass
+python3 run_tests.py        # 38 tests, all should pass
 python3 simulator.py        # replay the bundled FIXTURE card -> engine.db + stream.jsonl
 python3 server.py           # dashboard at http://127.0.0.1:8765
+python3 runner.py --once    # one live-odds pass (see below)
 ```
+
+## Live odds (runner.py)
+
+`runner.py` pulls DraftKings moneyline (h2h) prices from **The Odds
+API** and writes events + odds snapshots into the ledger:
+
+```bash
+python3 runner.py --once --sport mma_mixed_martial_arts   # one pass
+python3 runner.py --sport mma_mixed_martial_arts          # loop, 900s polls
+python3 runner.py --settle scores.json                    # settle open bets
+```
+
+- **Key**: `ODDS_API_KEY` in the environment or a local `.env` (see
+  `.env.example`). Host-side only, never in the repo. Free Starter
+  plan = 500 credits/month; a **credit guard stops polling at 450**
+  used in the month (tracked in `odds_credits.json` next to the DB).
+- **No key?** The runner loads the recorded `sample_odds_mma.json`
+  instead and labels everything it writes **SAMPLE** (book
+  `draftkings-sample`, SAMPLE log lines and notes).
+- **Picks**: the edge screen (4%+ edge vs the de-vigged line,
+  quarter-Kelly capped at 2%) runs for the fightlab lane ONLY where a
+  model probability exists. Probabilities enter via `--probs
+  probs.json`, written by the FightLab model bridge: run
+  `node bridge.mjs --odds <odds.json> --out probs.json` first (it
+  prices DraftKings-priced events with Sarosh's real JS model and
+  the trained `src/weights.json`; see RESULTS.md, "Model bridge").
+  No probability → snapshot kept, "no model price" note recorded in
+  `runner_notes.jsonl`, no pick. Probabilities are never invented.
+- **Settlement**: `--settle` takes a scores payload in The Odds API
+  scores shape; the winner is the fighter with the higher score, and
+  open paper bets settle through the ledger's normal path.
+  `scores_fixture.json` is a hand-made example derived from the sample.
 
 **First run is onboarding in the dashboard itself** (no CLI, no config
 files): 3 steps, under a minute — (1) sport, UFC preselected,
@@ -118,10 +151,10 @@ Rules that keep this safe and cheap:
 
 ## Sustainable by design
 
-- $0 required running cost: stdlib only, no required paid API. The odds
-  adapter defaults to the free/stub path (`adapters.py`); live
-  DraftKings ingestion is a documented stub, not faked data — DK has no
-  public API, and its lines will come via a licensed aggregator later.
+- $0 required running cost: stdlib only, no required paid API. Live
+  DraftKings lines come via The Odds API free plan (500 credits/month,
+  runner stops at 450) — DK has no public API of its own. Without a
+  key the runner falls back to a recorded sample, clearly labeled.
 - Self-maintaining, inside the server process (no cron to set up):
   weekly recalibration, a SQLite backup on each settlement day (last 8
   kept in `backups/`), stream log rotation at 5 MB.
@@ -142,12 +175,15 @@ confidence.py   the 0-100 confidence formula + cross-check penalty
 relearn.py      walk-forward Platt recalibration + promotion registry
 simulator.py    Monte Carlo (>=10k sims) + fixture card replay -> JSONL stream
 groq.py         Groq adapter: 2-job routing, usage/cost counter, budget cap
-adapters.py     odds adapter interface; Fixture adapter real, DK stubbed
+adapters.py     odds adapters: Fixture (labeled) + The Odds API (live DK)
+runner.py       live odds runner: --once / loop + credit guard / --settle
 maintenance.py  backups, rotation, weekly recalibration, health info
 server.py       dashboard backend + settings/onboarding API + maint. thread
 dashboard.html  the terminal UI (no external assets)
 fixture_card.json  FIXTURE data — invented fighters/odds/results, labeled
-run_tests.py    unittest suite (28 tests)
+sample_odds_mma.json  recorded real Odds API response (36 MMA events)
+scores_fixture.json   hand-made scores payload for settlement tests
+run_tests.py    unittest suite (38 tests)
 RUNBOOK.md      plain-English operating guide for the group
 RESULTS.md      what was built, tested, and measured
 .env.example    optional keys template (no real secrets)
