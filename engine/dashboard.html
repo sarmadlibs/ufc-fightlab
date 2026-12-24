@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FIGHTLAB — PAPER ENGINE TERMINAL</title>
+<style>
+  :root{
+    --bg:#0B0D10; --panel:#101318; --panel2:#0E1116; --line:#232830; --line2:#2C333D;
+    --text:#E8EAED; --muted:#8A919C; --muted2:#5C636E;
+    --green:#00E065; --red:#F23645; --amber:#FFB800; --blue:#5EA8FF;
+  }
+  *{box-sizing:border-box; border-radius:0 !important;}
+  html,body{margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text);
+       font-family:"Helvetica Neue", Arial, system-ui, sans-serif;
+       font-size:14px; line-height:1.45;}
+  .num{font-variant-numeric:tabular-nums; font-feature-settings:"tnum";}
+  .pos{color:var(--green);} .neg{color:var(--red);} .warn{color:var(--amber);}
+  .muted{color:var(--muted);}
+  button{min-height:48px; padding:10px 18px; background:var(--panel); color:var(--text);
+         border:1px solid var(--line2); font-size:12px; font-weight:700;
+         letter-spacing:.18em; text-transform:uppercase; cursor:pointer;}
+  button.primary{background:var(--green); border-color:var(--green); color:#04120A;}
+  button.active{background:var(--text); color:#0B0D10; border-color:var(--text);}
+  select, input[type="number"]{min-height:48px; width:100%; background:var(--panel2);
+    color:var(--text); border:1px solid var(--line2); font-size:16px; padding:8px 10px;}
+  body.simple .pro-col{display:none;}
+
+  /* ---------- top bar ---------- */
+  header{position:sticky; top:0; z-index:10; background:var(--bg);
+         border-bottom:1px solid var(--line2);}
+  .topbar{display:flex; flex-wrap:wrap; align-items:stretch;
+          max-width:1560px; margin:0 auto;}
+  .brand{padding:14px 20px 12px; border-right:1px solid var(--line);}
+  .brand .mark{font-size:19px; font-weight:800; letter-spacing:.14em;}
+  .brand .sub{font-size:10px; letter-spacing:.28em; color:var(--muted);
+              text-transform:uppercase; margin-top:2px;}
+  .gatecell{flex:1 1 150px; padding:10px 16px 9px; border-right:1px solid var(--line);
+            min-width:140px;}
+  .gatelabel{font-size:10px; letter-spacing:.26em; color:var(--muted);
+             text-transform:uppercase; display:flex; justify-content:space-between;}
+  .gatestatus{font-size:22px; font-weight:800; letter-spacing:.10em; line-height:1.15;}
+  .gatefail{font-size:10.5px; color:var(--muted); letter-spacing:.04em;
+            white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .RED{color:var(--red);} .WATCH{color:var(--amber);} .READY{color:var(--green);}
+
+  /* ---------- engine banner ---------- */
+  .enginebar{max-width:1560px; margin:0 auto; display:flex; flex-wrap:wrap;
+             align-items:center; gap:14px; padding:14px 20px;
+             border-bottom:1px solid var(--line);}
+  .enginestate{font-size:30px; font-weight:800; letter-spacing:.12em; line-height:1;}
+  .nextline{flex:1 1 260px; font-size:14.5px; color:var(--text);}
+  .nextline .k{display:block; font-size:10px; letter-spacing:.26em;
+               color:var(--muted); text-transform:uppercase; margin-bottom:2px;}
+  .stalebar{max-width:1560px; margin:0 auto; padding:10px 20px; display:none;
+            background:#2A1215; border-bottom:1px solid var(--red);
+            color:#FFD7DB; font-size:13.5px;}
+
+  /* ---------- KPI strip ---------- */
+  .kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:1px;
+        background:var(--line); border-bottom:1px solid var(--line2);
+        max-width:1560px; margin:0 auto;}
+  .kpi{background:var(--panel2); padding:14px 20px 12px;}
+  .kpi .klabel{font-size:10px; letter-spacing:.26em; color:var(--muted);
+               text-transform:uppercase;}
+  .kpi .kval{font-size:30px; font-weight:700; line-height:1.1; margin-top:3px;}
+
+  /* ---------- layout ---------- */
+  main{max-width:1560px; margin:0 auto; padding:18px 20px 40px;
+       display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:18px;
+       align-items:start;}
+  .col{display:flex; flex-direction:column; gap:18px; min-width:0;}
+  section{background:var(--panel); border:1px solid var(--line);}
+  .shead{display:flex; justify-content:space-between; align-items:baseline;
+         padding:11px 14px 9px; border-bottom:1px solid var(--line);}
+  .shead h2{margin:0; font-size:11px; font-weight:700; letter-spacing:.28em;
+            text-transform:uppercase;}
+  .shead .note{font-size:10px; letter-spacing:.14em; color:var(--muted2);
+               text-transform:uppercase;}
+  .sbody{padding:12px 14px;}
+  .plainnote{padding:9px 14px; border-bottom:1px solid var(--line);
+             font-size:13px; color:var(--muted);}
+  .controls{display:flex; gap:10px; flex-wrap:wrap; align-items:center;}
+
+  /* ---------- tables ---------- */
+  .twrap{overflow-x:auto;}
+  table{border-collapse:collapse; width:100%; font-size:12.5px;}
+  th{font-size:10px; letter-spacing:.18em; text-transform:uppercase;
+     color:var(--muted); font-weight:600; text-align:right;
+     padding:8px 10px; border-bottom:1px solid var(--line2); white-space:nowrap;}
+  td{padding:8px 10px; border-bottom:1px solid var(--line); text-align:right;
+     white-space:nowrap;}
+  th:first-child, td:first-child{text-align:left;}
+  tbody tr:hover{background:#131720;}
+  .lane-tag{display:inline-block; font-size:10px; font-weight:700;
+            letter-spacing:.16em; text-transform:uppercase;
+            border:1px solid var(--line2); padding:1px 6px; color:var(--text);}
+  .lane-fightlab{border-color:#14532D; color:var(--green);}
+  .lane-market{border-color:#5C4A08; color:var(--amber);}
+  .lane-chip{border-color:#1E3A5F; color:var(--blue);}
+
+  /* ---------- confidence hard meter ---------- */
+  .confcell{min-width:118px;}
+  .confrow{display:flex; align-items:center; gap:8px; justify-content:flex-end;}
+  .confval{font-size:15px; font-weight:700;}
+  .confbar{width:64px; height:6px; background:#1B2027; border:1px solid var(--line2);
+           position:relative; flex:none;}
+  .conffill{position:absolute; top:0; left:0; bottom:0; background:var(--amber);}
+  .conffill.hi{background:var(--green);} .conffill.lo{background:var(--red);}
+
+  /* ---------- right rail / panels ---------- */
+  .eq{padding:12px 14px; border-bottom:1px solid var(--line);}
+  .eq:last-child{border-bottom:none;}
+  .eqhead{display:flex; justify-content:space-between; align-items:baseline;}
+  .eqbank{font-size:24px; font-weight:700; line-height:1.1;}
+  .mcscale{position:relative; height:10px; background:#1B2027;
+           border:1px solid var(--line2); margin:14px 0 4px;}
+  .mcfill{position:absolute; top:0; bottom:0; background:#14532D;}
+  .mcmed{position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--green);}
+  .mclabels{display:flex; justify-content:space-between; font-size:10.5px;
+            color:var(--muted); letter-spacing:.06em;}
+  .kv{display:flex; justify-content:space-between; gap:10px; padding:6px 0;
+      border-bottom:1px solid var(--line); font-size:13px;}
+  .kv:last-child{border-bottom:none;}
+  .kv .k{font-size:10px; letter-spacing:.18em; color:var(--muted);
+         text-transform:uppercase; padding-top:3px; flex:none;}
+  .plainline{font-size:15px; line-height:1.4; margin:2px 0 8px;}
+  .healthline{font-size:13.5px; padding:5px 0; border-bottom:1px solid var(--line);}
+  .healthline:last-child{border-bottom:none;}
+  .healthline .k{color:var(--muted); font-size:10px; letter-spacing:.18em;
+                 text-transform:uppercase; display:block;}
+
+  /* ---------- stream ---------- */
+  #stream{font-family:ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+          font-size:11.5px; color:#9FB4C8; white-space:pre-wrap;
+          max-height:220px; overflow-y:auto; padding:12px 14px; line-height:1.6;}
+  footer{max-width:1560px; margin:0 auto; padding:0 20px 26px;
+         font-size:10.5px; letter-spacing:.14em; color:var(--muted2);
+         text-transform:uppercase; line-height:1.9;}
+
+  /* ---------- onboarding overlay ---------- */
+  #onboarding{position:fixed; inset:0; background:rgba(5,6,8,.92); z-index:50;
+              display:none; overflow-y:auto; padding:18px 12px;}
+  #onboarding.show{display:block;}
+  .obcard{max-width:560px; margin:4vh auto; background:var(--panel);
+          border:1px solid var(--line2); padding:22px 20px;}
+  .obcard h1{font-size:20px; letter-spacing:.12em; margin:0 0 4px;}
+  .obcard p{color:var(--muted); margin:0 0 18px; font-size:14px;}
+  .step{margin-bottom:18px;}
+  .step .sk{font-size:10px; letter-spacing:.26em; color:var(--muted);
+            text-transform:uppercase; margin-bottom:7px;}
+  .radios{display:grid; gap:8px;}
+  .radio{display:flex; gap:10px; align-items:center; border:1px solid var(--line2);
+         padding:13px 12px; cursor:pointer; font-size:15px; min-height:48px;}
+  .radio input{width:20px; height:20px; accent-color:var(--green); flex:none;}
+  .radio small{display:block; color:var(--muted); font-size:12.5px;}
+  #ob-start{width:100%; font-size:14px; margin-top:4px;}
+  fieldset{border:none; margin:0 0 14px; padding:0;}
+  legend{font-size:10px; letter-spacing:.22em; color:var(--muted);
+         text-transform:uppercase; margin-bottom:7px; padding:0;}
+  .locked{border:1px solid var(--red); color:#FFD7DB; padding:10px 12px;
+          font-size:13px; margin-top:12px;}
+
+  @media (max-width: 900px){
+    main{grid-template-columns:1fr; padding:14px 12px 32px;}
+    .kpis{grid-template-columns:repeat(2,1fr);}
+    .kpi .kval{font-size:24px;}
+    .brand{flex:1 1 100%; border-right:none; border-bottom:1px solid var(--line);}
+    .gatecell{flex:1 1 30%;}
+    .enginestate{font-size:24px;}
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= ONBOARDING (first run, 3 steps) ================= -->
+<div id="onboarding">
+  <div class="obcard">
+    <h1>FIGHTLAB — SET UP</h1>
+    <p>Three choices. Under a minute. Paper money only — nothing here can place a real bet.</p>
+    <form id="ob-form">
+      <div class="step">
+        <div class="sk">Step 1 of 3 — Sport</div>
+        <select id="ob-sport" aria-label="Sport">
+          <option value="mma" selected>UFC (MMA)</option>
+          <option value="nba" disabled>NBA — coming later</option>
+          <option value="nfl" disabled>NFL — coming later</option>
+        </select>
+      </div>
+      <div class="step">
+        <div class="sk">Step 2 of 3 — Paper bankroll</div>
+        <select id="ob-bankroll" aria-label="Paper bankroll">
+          <option value="500">$500</option>
+          <option value="1000" selected>$1,000</option>
+          <option value="2500">$2,500</option>
+          <option value="5000">$5,000</option>
+        </select>
+      </div>
+      <div class="step">
+        <div class="sk">Step 3 of 3 — Mode</div>
+        <div class="radios">
+          <label class="radio"><input type="radio" name="ob-mode" value="auto" checked>
+            <span>Auto paper trade<small>The engine locks picks by itself and settles them after each event.</small></span></label>
+          <label class="radio"><input type="radio" name="ob-mode" value="watch">
+            <span>Watch only<small>You see the picks and scores. Nothing is locked.</small></span></label>
+        </div>
+      </div>
+      <button type="submit" id="ob-start" class="primary">Start</button>
+    </form>
+  </div>
+</div>
+
+<header>
+  <div class="topbar">
+    <div class="brand">
+      <div class="mark">FIGHTLAB</div>
+      <div class="sub">Paper Engine &mdash; Terminal</div>
+    </div>
+    <div id="gates" style="display:contents"></div>
+  </div>
+  <div class="enginebar">
+    <div>
+      <div class="gatelabel"><span>Engine</span></div>
+      <div class="enginestate" id="engine-state">—</div>
+    </div>
+    <button id="engine-btn" type="button">Start</button>
+    <div class="nextline"><span class="k">What happens next</span><span id="next-line">—</span></div>
+    <div class="controls">
+      <button id="mode-simple" type="button">Simple</button>
+      <button id="mode-pro" type="button">Pro</button>
+    </div>
+  </div>
+  <div class="stalebar" id="stalebar">STALE — the odds feed has not updated recently. Showing the last known data. See RUNBOOK.md, &ldquo;If it shows STALE&rdquo;.</div>
+  <div class="kpis">
+    <div class="kpi"><div class="klabel">Bankroll &mdash; All Lanes</div><div class="kval num" id="k-bank">—</div></div>
+    <div class="kpi"><div class="klabel">Exposure &mdash; Open</div><div class="kval num" id="k-expo">—</div></div>
+    <div class="kpi"><div class="klabel">Picks &mdash; Open</div><div class="kval num" id="k-open">—</div></div>
+    <div class="kpi"><div class="klabel">Settled P&amp;L</div><div class="kval num" id="k-pnl">—</div></div>
+  </div>
+</header>
+
+<main>
+  <!-- ======================= MAIN COLUMN ======================= -->
+  <div class="col">
+    <section>
+      <div class="shead"><h2>Picks</h2><span class="note">Locked &mdash; Immutable &mdash; Paper</span></div>
+      <div class="plainnote">Confidence — how much the record supports this pick, based on past accuracy in similar spots. It is not the chance of winning.</div>
+      <div class="twrap">
+      <table id="picks"><thead><tr>
+        <th>Locked</th><th>Lane</th><th>Event</th><th>Selection</th><th>Prob</th>
+        <th>Market</th><th>Edge</th><th>Odds</th><th>Stake</th><th>Confidence</th>
+        <th>Result</th><th>P&amp;L</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section>
+      <div class="shead"><h2>Scores</h2><span class="note">Settled bets only</span></div>
+      <div class="twrap">
+      <table id="scores"><thead><tr>
+        <th>Lane : Sport</th><th>Bets</th><th>ROI</th><th class="pro-col">CLV</th>
+        <th class="pro-col">Brier</th><th class="pro-col">Log Loss</th>
+        <th>Cal Err</th><th>Max DD</th><th>Profit</th></tr></thead>
+        <tbody></tbody></table>
+      </div>
+    </section>
+
+    <section>
+      <div class="shead"><h2>Stream</h2><span class="note">Engine events &mdash; latest first</span></div>
+      <div id="stream">NO EVENTS</div>
+    </section>
+  </div>
+
+  <!-- ======================= RIGHT RAIL ======================= -->
+  <div class="col">
+    <section>
+      <div class="shead"><h2>Readiness</h2><span class="note">Gate &mdash; in plain words</span></div>
+      <div class="sbody" id="gatedetail"><span class="muted">NO DATA.</span></div>
+    </section>
+
+    <section>
+      <div class="shead"><h2>Equity</h2><span class="note">Per lane</span></div>
+      <div id="equity"></div>
+    </section>
+
+    <section>
+      <div class="shead"><h2>Monte Carlo</h2><span class="note">Fightlab &mdash; 10,000 sims</span></div>
+      <div class="sbody" id="mc"><span class="muted">NO FIGHTLAB PICKS ON FILE.</span></div>
+    </section>
+
+    <section>
+      <div class="shead"><h2>Health</h2><span class="note">Engine status</span></div>
+      <div class="sbody" id="health"><span class="muted">NO DATA.</span></div>
+    </section>
+
+    <section>
+      <div class="shead"><h2>Settings</h2><span class="note">Saved on this machine</span></div>
+      <div class="sbody">
+        <form id="set-form">
+          <fieldset><legend>Sport</legend>
+            <select id="set-sport"><option value="mma">UFC (MMA)</option></select></fieldset>
+          <fieldset><legend>Paper bankroll</legend>
+            <select id="set-bankroll">
+              <option value="500">$500</option><option value="1000">$1,000</option>
+              <option value="2500">$2,500</option><option value="5000">$5,000</option>
+            </select></fieldset>
+          <fieldset><legend>Mode</legend>
+            <select id="set-mode">
+              <option value="auto">Auto paper trade</option>
+              <option value="watch">Watch only</option>
+            </select></fieldset>
+          <fieldset><legend>Groq (AI add-on)</legend>
+            <label class="radio"><input type="checkbox" id="set-groq" checked>
+              <span>Groq — ON by default<small>Two jobs only: scans news and injuries, and writes explanations for flagged picks. Needs your own Groq key in a .env file. Hard cap: $10/month of estimated AI spend — at the cap, AI pauses and the engine keeps paper trading.</small></span></label>
+            <label class="radio"><input type="checkbox" id="set-crosscheck">
+              <span>Qwen cross-check — optional, OFF<small>A second model double-checks flagged picks and can lower confidence. It is the expensive one, so it stays off unless you turn it on.</small></span></label>
+          </fieldset>
+          <button type="submit" style="width:100%">Save settings</button>
+        </form>
+        <div class="locked">REAL MONEY — LOCKED. It stays locked until a lane passes the readiness gate. This dashboard is paper-only.</div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div id="cost-line">Running cost: $0/mo (optional add-ons off)</div>
+  <div>Paper only — no real money — Gate: 300+ bets / +CLV / +ROI / Brier beats market / Cal &lt; 5pts / DD &lt; 25%</div>
+</footer>
+
+<script>
+var CONF_TEXT = "How much the record supports this pick, based on past accuracy in similar spots";
+function pct(x){ return x==null ? "—" : (x*100).toFixed(1)+"%"; }
+function money(x){ return x==null ? "—" : (x<0?"-$":"$") + Math.abs(x).toFixed(2); }
+function cls(x){ return x==null ? "" : (x>0 ? "pos" : (x<0 ? "neg" : "")); }
+function confMeter(v){
+  if(v==null) return "—";
+  var c = v>=70 ? "hi" : (v<40 ? "lo" : "");
+  return '<div class="confrow" title="'+CONF_TEXT+'"><span class="confbar"><span class="conffill '+c+'" style="width:'+Math.max(0,Math.min(100,v))+'%"></span></span><span class="confval num">'+v+'</span></div>';
+}
+function svgCurve(points, color){
+  if(!points || points.length<2) return '<div class="muted" style="font-size:12px;padding:4px 0">NO SETTLED BETS</div>';
+  var vals = points.map(function(p){return p[1];});
+  var min = Math.min.apply(null, vals.concat([1000])), max = Math.max.apply(null, vals.concat([1000]));
+  var W=308,H=64,pad=4,range=(max-min)||1;
+  var pts = points.map(function(p,i){
+    return (pad + i*(W-2*pad)/(points.length-1)).toFixed(1)+","+(H-pad-((p[1]-min)/range)*(H-2*pad)).toFixed(1);
+  }).join(" ");
+  return '<svg width="100%" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" style="display:block;margin-top:8px"><polyline fill="none" stroke="'+color+'" stroke-width="1.5" points="'+pts+'"/></svg>';
+}
+function plainGate(lane, g, m){
+  if(g.status==="READY") return "Ready: this lane has passed every check below.";
+  var needs = [];
+  var n = m ? m.n : 0;
+  if(n < 300) needs.push((300-n)+" more settled bets");
+  (g.failing||[]).forEach(function(f){
+    if(f==="positive CLV") needs.push("positive CLV (now "+pct(m?m.clv:null)+")");
+    if(f==="positive ROI") needs.push("positive returns (now "+pct(m?m.roi:null)+")");
+    if(f==="Brier beats market") needs.push("a better accuracy score than the market");
+    if(f==="calibration < 5pts") needs.push("calibration under 5 points (now "+pct(m?m.calibration_error:null)+")");
+    if(f==="drawdown < 25%") needs.push("drawdown under 25% (now "+pct(m?m.max_drawdown:null)+")");
+  });
+  var head = g.status==="WATCH" ? "Getting closer: needs " : "Not ready: needs ";
+  return head + (needs.length ? needs.join(" and ") : "more settled bets") + ".";
+}
+var LANE_COLORS = {fightlab:"#00E065", market:"#FFB800", chip:"#5EA8FF"};
+var CURRENT = {settings:null, running:false};
+
+/* ---------- mode toggle (Simple default, Pro shows CLV/Brier/Log Loss) ---------- */
+function setMode(pro){
+  document.body.classList.toggle("simple", !pro);
+  document.getElementById("mode-simple").classList.toggle("active", !pro);
+  document.getElementById("mode-pro").classList.toggle("active", pro);
+  try{ localStorage.setItem("fightlab_mode", pro?"pro":"simple"); }catch(e){}
+}
+document.getElementById("mode-simple").onclick = function(){ setMode(false); };
+document.getElementById("mode-pro").onclick = function(){ setMode(true); };
+setMode((function(){ try{ return localStorage.getItem("fightlab_mode")==="pro"; }catch(e){ return false; } })());
+
+/* ---------- onboarding + settings ---------- */
+function postJSON(url, obj){
+  return fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(obj)});
+}
+document.getElementById("ob-form").addEventListener("submit", async function(ev){
+  ev.preventDefault();
+  var mode = document.querySelector('input[name="ob-mode"]:checked').value;
+  await postJSON("/api/settings", {
+    sport: document.getElementById("ob-sport").value,
+    bankroll: parseInt(document.getElementById("ob-bankroll").value, 10),
+    mode: mode, onboarding_complete: true, engine_running: true});
+  document.getElementById("onboarding").classList.remove("show");
+  refresh();
+});
+document.getElementById("set-form").addEventListener("submit", async function(ev){
+  ev.preventDefault();
+  await postJSON("/api/settings", {
+    sport: document.getElementById("set-sport").value,
+    bankroll: parseInt(document.getElementById("set-bankroll").value, 10),
+    mode: document.getElementById("set-mode").value,
+    groq_enabled: document.getElementById("set-groq").checked,
+    groq_crosscheck_enabled: document.getElementById("set-crosscheck").checked,
+    onboarding_complete: true});
+  refresh();
+});
+document.getElementById("engine-btn").addEventListener("click", async function(){
+  await postJSON("/api/engine", {running: !CURRENT.running});
+  refresh();
+});
+
+async function refresh(){
+  var s = await (await fetch("/api/state")).json();
+  var st = s.settings;
+  CURRENT.settings = st;
+  CURRENT.running = !!(st && st.engine_running);
+
+  /* onboarding: show until setup is done */
+  if(!st || !st.onboarding_complete){
+    document.getElementById("onboarding").classList.add("show");
+  }
+  /* settings form mirrors saved choices */
+  if(st){
+    document.getElementById("set-sport").value = st.sport || "mma";
+    document.getElementById("set-bankroll").value = String(st.bankroll || 1000);
+    document.getElementById("set-mode").value = st.mode || "auto";
+    document.getElementById("set-groq").checked = st.groq_enabled !== false;
+    document.getElementById("set-crosscheck").checked = !!st.groq_crosscheck_enabled;
+  }
+
+  /* engine banner */
+  var es = document.getElementById("engine-state");
+  es.textContent = CURRENT.running ? "RUNNING" : "PAUSED";
+  es.className = "enginestate " + (CURRENT.running ? "pos" : "neg");
+  document.getElementById("engine-btn").textContent = CURRENT.running ? "Pause" : "Start";
+  var next;
+  if(!st || !st.onboarding_complete) next = "Finish the setup above (under a minute). Nothing runs until you press Start there.";
+  else if(!CURRENT.running) next = "Press Start to resume. While paused, no picks lock and nothing settles.";
+  else if(st.mode === "watch") next = "Watch only: picks and scores update, but the engine will not lock any paper bets.";
+  else next = "Auto paper trade is on. Picks lock by themselves when the next card's odds arrive, and settle after each fight. Check back here for the results.";
+  document.getElementById("next-line").textContent = next;
+
+  /* stale warning (degraded, not crashed) */
+  document.getElementById("stalebar").style.display =
+    (s.health && s.health.feed_status === "STALE") ? "block" : "none";
+
+  /* gate cells (top bar) */
+  document.getElementById("gates").innerHTML = Object.entries(s.gates).map(function(e){
+    var lane=e[0], g=e[1];
+    return '<div class="gatecell"><div class="gatelabel"><span>'+lane+'</span><span>Gate</span></div>' +
+      '<div class="gatestatus '+g.status+'">'+g.status+'</div>' +
+      '<div class="gatefail">'+(g.failing && g.failing.length ? "FAILING: "+g.failing.join(" / ").toUpperCase() : "ALL CRITERIA MET")+'</div></div>';
+  }).join("");
+
+  /* readiness: plain English first, raw criteria under it */
+  document.getElementById("gatedetail").innerHTML = Object.entries(s.gates).map(function(e){
+    var lane=e[0], g=e[1], m=(s.scores[lane+":mma"]||{}).all;
+    var rows = Object.entries(g.criteria||{}).map(function(c){
+      return '<div class="kv"><span class="k">'+c[0]+'</span><span class="'+(c[1]?"pos":"neg")+'">'+(c[1]?"PASS":"FAIL")+'</span></div>';
+    }).join("");
+    return '<div style="margin-bottom:16px"><div class="gatelabel" style="margin-bottom:4px"><span>'+lane+'</span><span class="'+g.status+'">'+g.status+'</span></div>' +
+      '<div class="plainline">'+plainGate(lane, g, m)+'</div>'+(rows||'<span class="muted">NO CRITERIA DATA</span>')+'</div>';
+  }).join("") || '<span class="muted">NO DATA.</span>';
+
+  /* health panel: plain status lines */
+  var h = s.health || {};
+  function hline(k, v, clsx){
+    return '<div class="healthline"><span class="k">'+k+'</span><span class="'+(clsx||"")+'">'+(v||"—")+'</span></div>';
+  }
+  var gq = h.groq || {};
+  document.getElementById("health").innerHTML =
+    hline("Feed status", h.feed_status, h.feed_status==="OK" ? "pos" : (h.feed_status==="STALE" ? "warn" : "neg")) +
+    hline("Groq (AI)", (gq.plain || "—") + " — calls today: " + (gq.calls_today||0) +
+      ", est. $" + (gq.est_cost_today_usd||0).toFixed(2) + " today, $" +
+      (gq.est_cost_month_usd||0).toFixed(2) + " of $" + (gq.monthly_cap_usd||10) + " monthly cap",
+      gq.status==="ON" ? "pos" : (gq.status==="PAUSED" ? "warn" : (gq.status==="OFF" ? "" : "neg"))) +
+    hline("Last odds update", h.last_odds_update) +
+    hline("Last settlement", h.last_settlement) +
+    hline("Last recalibration", h.last_recalibration || "Not yet — runs weekly by itself") +
+    hline("Backup", h.backup_status) +
+    (h.errors && h.errors.length ? hline("Problems", h.errors.join("; "), "neg") : "");
+
+  /* KPIs */
+  var lanes = Object.values(s.equity);
+  var bank = lanes.reduce(function(a,pts){ return a + (pts.length?pts[pts.length-1][1]:1000); }, 0);
+  var open = s.picks.filter(function(p){ return !p.result; });
+  var expo = open.reduce(function(a,p){ return a+p.stake; }, 0);
+  var pnl  = s.picks.reduce(function(a,p){ return a+(p.profit||0); }, 0);
+  document.getElementById("k-bank").textContent = money(bank);
+  document.getElementById("k-expo").textContent = money(expo);
+  document.getElementById("k-open").textContent = open.length;
+  var pnlEl = document.getElementById("k-pnl");
+  pnlEl.textContent = money(pnl); pnlEl.className = "kval num " + cls(pnl);
+
+  /* cost line */
+  document.getElementById("cost-line").textContent =
+    (gq.status === "PAUSED") ? "AI paused: monthly cap — engine keeps paper trading at $0" :
+    (st && st.groq_enabled === false)
+    ? "Running cost: $0/mo (Groq off)"
+    : "Running cost: $0/mo required — Groq ON, est. $" + (gq.est_cost_month_usd||0).toFixed(2) +
+      " of $" + (gq.monthly_cap_usd||10) + " cap this month (under a cent per card). Engine runs at $0 if Groq is off or down.";
+
+  /* pick feed */
+  document.querySelector("#picks tbody").innerHTML = s.picks.slice().reverse().map(function(p){
+    return '<tr><td class="num muted">'+(p.locked_at||"")+'</td>' +
+      '<td><span class="lane-tag lane-'+p.lane+'">'+p.lane+'</span></td>' +
+      '<td>'+p.event_id+'</td><td>'+p.selection+'</td>' +
+      '<td class="num">'+(p.prob*100).toFixed(1)+'%</td><td class="num">'+(p.market_prob*100).toFixed(1)+'%</td>' +
+      '<td class="num '+cls(p.edge)+'">'+pct(p.edge)+'</td><td class="num">'+p.odds_taken.toFixed(2)+'</td>' +
+      '<td class="num">'+money(p.stake)+'</td>' +
+      '<td class="confcell">'+confMeter(p.confidence)+'</td>' +
+      '<td>'+(p.result ? p.result.toUpperCase() : '<span class="warn">OPEN</span>')+'</td>' +
+      '<td class="num '+cls(p.profit)+'">'+(p.profit==null?"—":money(p.profit))+'</td></tr>';
+  }).join("");
+
+  /* scores (Pro-only columns carry .pro-col) */
+  document.querySelector("#scores tbody").innerHTML = Object.entries(s.scores).map(function(e){
+    var m = e[1].all;
+    return '<tr><td>'+e[0].toUpperCase()+'</td><td class="num">'+m.n+'</td>' +
+      '<td class="num '+cls(m.roi)+'">'+pct(m.roi)+'</td>' +
+      '<td class="num pro-col '+cls(m.clv)+'">'+pct(m.clv)+'</td>' +
+      '<td class="num pro-col">'+(m.brier==null?"—":m.brier.toFixed(4))+'</td>' +
+      '<td class="num pro-col">'+(m.log_loss==null?"—":m.log_loss.toFixed(3))+'</td>' +
+      '<td class="num">'+pct(m.calibration_error)+'</td><td class="num">'+pct(m.max_drawdown)+'</td>' +
+      '<td class="num '+cls(m.profit)+'">'+money(m.profit)+'</td></tr>';
+  }).join("");
+
+  /* equity rail */
+  document.getElementById("equity").innerHTML = Object.entries(s.equity).map(function(e){
+    var lane=e[0], pts=e[1], last = pts.length?pts[pts.length-1][1]:1000;
+    var sc = s.scores[lane+":mma"], roi = sc ? sc.all.roi : null;
+    return '<div class="eq"><div class="eqhead"><span class="lane-tag lane-'+lane+'">'+lane+'</span>' +
+      '<span class="num '+cls(roi)+'">'+pct(roi)+' ROI</span></div>' +
+      '<div class="eqbank num">'+money(last)+'</div>' + svgCurve(pts, LANE_COLORS[lane]||"#E8EAED") + '</div>';
+  }).join("");
+
+  /* Monte Carlo rail */
+  if(s.monte_carlo){ var m=s.monte_carlo;
+    var lo=Math.min(m.min_ending, m.starting_bankroll), hi=Math.max(m.max_ending, m.starting_bankroll), span=(hi-lo)||1;
+    var fL=((m.p5_ending-lo)/span*100), fW=((m.p95_ending-m.p5_ending)/span*100), med=((m.median_ending-lo)/span*100);
+    document.getElementById("mc").innerHTML =
+      '<div class="kv"><span class="k">Median ending</span><span class="num" style="font-size:17px;font-weight:700">'+money(m.median_ending)+'</span></div>' +
+      '<div class="mcscale"><div class="mcfill" style="left:'+fL+'%;width:'+fW+'%"></div><div class="mcmed" style="left:'+med+'%"></div></div>' +
+      '<div class="mclabels"><span>P5 '+money(m.p5_ending)+'</span><span>P95 '+money(m.p95_ending)+'</span></div>' +
+      '<div class="kv"><span class="k">P (profit)</span><span class="num pos">'+(m.p_profit*100).toFixed(1)+'%</span></div>' +
+      '<div class="kv"><span class="k">P (ruin)</span><span class="num '+(m.p_ruin>0?"neg":"pos")+'">'+(m.p_ruin*100).toFixed(2)+'%</span></div>' +
+      '<div class="kv"><span class="k">Picks / sims</span><span class="num">'+m.n_picks+' / '+m.sims.toLocaleString()+'</span></div>' +
+      '<div class="kv"><span class="k">Mean ending</span><span class="num">'+money(m.mean_ending)+'</span></div>';
+  }
+
+  /* stream */
+  document.getElementById("stream").textContent = s.stream.length ? s.stream.slice().reverse().map(function(e){
+    return e.ts+"  "+String(e.type).toUpperCase()+(e.lane?"  ["+e.lane.toUpperCase()+"]":"")+(e.selection?"  "+e.selection:"");
+  }).join("\n") : "NO EVENTS";
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
