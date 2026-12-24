@@ -55,8 +55,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from adapters import OddsApiAdapter          # noqa: E402
+from confidence import confidence_score, segment_key  # noqa: E402
 from ledger import Ledger                     # noqa: E402
 from money import devig_two_way, kelly_stake  # noqa: E402
+from scoring import calibration_detail        # noqa: E402
 
 HERE = Path(__file__).parent
 EDGE_THRESHOLD = 0.04
@@ -119,6 +121,22 @@ class CreditGuard:
 # ---------------------------------------------------------------------------
 # Probability source (FightLab bridge interface — see module docstring)
 # ---------------------------------------------------------------------------
+
+def _segment_history(ledger, lane, segment):
+    """Settled history for one lane x segment: sample size + cal error.
+
+    Feeds the confidence score so a runner-locked pick is stamped with
+    the same confidence the simulator path computes. Segments with no
+    settled bets return n=0 / cal_error=None, which caps confidence
+    at 49 by design (see confidence.py).
+    """
+    settled = ledger.settled_bets(lane=lane)
+    seg_bets = [b for b in settled if b.get("segment") == segment]
+    if not seg_bets:
+        return {"n": 0, "cal_error": None}
+    return {"n": len(seg_bets),
+            "cal_error": calibration_detail(seg_bets)["error"]}
+
 
 def load_probabilities(path):
     """Load a bridge probabilities file. Returns (probs, model_version)
@@ -217,18 +235,30 @@ def run_once(db_path, sport, probs=None, model_version=None,
             if stake <= 0:
                 _log(f"{source}: pass {ev['name']} — Kelly stake is 0")
                 continue
+            seg = segment_key(prob, market[side["name"]])
+            hist = _segment_history(ledger, "fightlab", seg)
+            conf = confidence_score(
+                calibrated_prob=prob, edge=edge,
+                segment_cal_error=hist["cal_error"],
+                segment_n=hist["n"],
+                lane_recent_clv=None, data_completeness=1.0,
+                freshness_minutes=0.0)
+            reason = (f"{source} odds runner: edge {edge:+.1%} "
+                      f"vs de-vigged DraftKings; confidence "
+                      f"{conf['score']:.0f}/100")
+            if conf["capped"]:
+                reason += " (capped: " + "; ".join(conf["cap_reasons"]) + ")"
             try:
                 ledger.lock_pick(
                     lane="fightlab",
                     model_version=model_version or "fightlab-bridge",
                     event_id=ev["id"], sport=ev["sport"],
-                    selection=side["name"], segment=None,
+                    selection=side["name"], segment=seg,
                     raw_prob=prob, prob=prob,
                     market_prob=market[side["name"]],
                     odds_taken=side["decimal"], stake=stake,
-                    confidence=None,
-                    reason=f"{source} odds runner: edge {edge:+.1%} "
-                           f"vs de-vigged DraftKings",
+                    confidence=conf["score"],
+                    reason=reason,
                     locked_at=stamp)
                 picks += 1
                 _log(f"{source}: LOCKED {side['name']} in {ev['name']} "

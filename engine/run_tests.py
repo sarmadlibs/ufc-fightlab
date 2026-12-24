@@ -506,6 +506,14 @@ class RunnerIntegrationTests(unittest.TestCase):
             self.assertEqual(len(picks), 1)
             self.assertEqual(picks[0]["selection"], "Steve Garcia Jr.")
             self.assertEqual(picks[0]["lane"], "fightlab")
+            # Confidence must be stamped on runner-locked picks (gap
+            # spotted in the 2026-12-24 live run): segment set, score
+            # present, and capped at 49 with zero settled segment
+            # history behind it.
+            self.assertEqual(picks[0]["segment"], "favorite")
+            self.assertIsNotNone(picks[0]["confidence"])
+            self.assertGreater(picks[0]["confidence"], 0)
+            self.assertLessEqual(picks[0]["confidence"], 49)
             # 0.75 prob, capped at 2% of $1000 -> $20 stake.
             self.assertAlmostEqual(picks[0]["stake"], 20.00)
             self.assertGreaterEqual(picks[0]["edge"], 0.04)
