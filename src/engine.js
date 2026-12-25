@@ -38,6 +38,19 @@ const Engine=(()=>{
  }
  function mount(){load();syncShares()}
 
+ // -- model panel verdict (feed panel block; absent on older feeds) --
+ function panelNote(p){
+  const pan=p.panel;if(!pan||!pan.verdict)return ''
+  const say={lock:'the models agree',cap:'the models disagree — the panel stakes its most skeptical price',reject:'the models disagree — the panel would pass',pass:'below the panel bar'}[pan.verdict]||''
+  return '<div class="dk-note">Panel · '+esc(cap(pan.verdict))+(say?' — '+esc(say):'')+(pan.spread==null?'':' · Spread '+(pan.spread*100).toFixed(1)+' pts')+'</div>'
+ }
+ function panelRows(p){
+  const pan=p.panel;if(!pan||!pan.verdict)return ''
+  let out=kv('Panel verdict',esc(cap(pan.verdict)))+(pan.spread==null?'':kv('Panel spread',(pan.spread*100).toFixed(1)+' pts'))
+  if(pan.models)for(const k of ['champion','challenger','logistic'])if(pan.models[k]!=null)out+=kv('Panel · '+cap(k),pct(pan.models[k]))
+  return out
+ }
+
  // -- tickets (his DK anatomy, fed by the ledger) --------------------
  function pickTicket(p){
   const d=p.odds_decimal,stress=Math.max(0,p.model_prob-.05),roi=p.model_prob*d-1
@@ -48,10 +61,11 @@ const Engine=(()=>{
   +'<div class="dk-stats">'+meta('Hit chance',pct(p.model_prob))+meta('Est. ROI',pct(roi),roi>0?'green':'red')+meta('Win net',dollars(p.win_net),'green')+'</div>'
   +'<div class="dk-scale" aria-hidden="true"><i style="width:'+(p.model_prob*100)+'%"></i><b style="left:'+(100/d)+'%"></b></div>'
   +'<div class="dk-note">Stress '+pct(stress)+' · Break-even '+pct(1/d)+'</div>'
+  +panelNote(p)
   +'<details data-ticket="engine-'+p.pick_id+'"><summary>How this was priced</summary>'
   +groq
   +kv('Engine model',pct(p.model_prob))+kv('Market, no vig',pct(p.market_prob))+kv('Edge',pp(p.edge))+kv('After stress',pct(stress))
-  +(p.confidence==null?'':kv('Confidence',p.confidence+' / 100'))+kv('Segment',esc(cap(p.segment||'')))+kv('Model version',esc(p.model_version))
+  +(p.confidence==null?'':kv('Confidence',p.confidence+' / 100'))+panelRows(p)+kv('Segment',esc(cap(p.segment||'')))+kv('Model version',esc(p.model_version))
   +kv('Priced',esc(when(p.priced_at,'stamp'))+' ET · DraftKings')
   +'<p>Locked in the paper ledger before the event. Locked picks are immutable — the engine cannot edit or delete a loser after the fact.</p></details></article>'
  }
@@ -66,6 +80,19 @@ const Engine=(()=>{
   +'<details data-ticket="engine-pass-'+esc(p.event_id)+'"><summary>How this was priced</summary>'
   +kv('Engine model',pct(p.model_prob))+kv('Market, no vig',pct(p.market_prob))+kv('Edge',pp(p.edge))+kv('After stress',pct(stress))+kv('Target after stress',p.target_american?am(p.target_american):'—')
   +'<p>'+esc(p.reason)+'. The engine bets this only at '+am(p.target_american)+' or better — the whole price where the stressed chance clears break-even with the 4% edge the runner requires.</p></details></article>'
+ }
+
+ // -- hero: the top bets, ranked by edge (fork change: this panel leads
+ // the view — it is the landing experience, not the last tab's attic) --
+ function heroPanel(){
+  const ranked=rankedPicks()
+  let body='<div class="dk"><div class="dk-grid">'
+   +(ranked.length?ranked.map(pickTicket).join(''):note('No open engine picks right now.'))
+   +'</div></div>'
+  if(feed.passes.length)body+='<div class="eyebrow eng-hero-sub">Target prices · engine passes</div>'
+   +'<div class="dk"><div class="dk-grid">'+feed.passes.map(passTicket).join('')+'</div></div>'
+  body+=note('The engine’s current pick set, ranked by edge — the tickets it stakes today, each with the model panel’s verdict on its face. Passes sit beneath at the target price that would change its mind.')
+  return panel('Top bets'+info('panel','model panel'),body,'','eng-hero')
  }
 
  // -- panels -----------------------------------------------------------
@@ -200,7 +227,7 @@ const Engine=(()=>{
   const o=el('poolOut');if(o)o.innerHTML=pool.results
  }
  function poolPanel(){
-  return panel('Pool simulator'+info('pool','pool simulator'),
+  return panel('Pool predictor'+info('pool','pool predictor'),
    '<div class="eng-pool"><div class="row btw"><div class="row">'
    +[1000,5000,10000].map(n=>'<button class="btn '+(pool.size===n?'primary':'subtle')+'" onclick="Engine.poolSize('+n+')">$'+num(n)+'</button>').join('')
    +'<label>Custom pool $<input type="number" min="0" step="50" value="'+pool.size+'" onchange="Engine.poolCustom(this.value)"></label></div>'
@@ -215,7 +242,8 @@ const Engine=(()=>{
  // -- explainers (his circled-i treatment, his popup) ------------------
  const EXPLAIN={
   gate:['The gate','The engine must settle 300 paper bets with positive closing-line value and profit, a Brier score better than the market’s, calibration error under 5 points and max drawdown under 25% before real money is even discussed. Until then everything is paper.'],
-  pool:['Pool simulator','A what-if for the group’s pooled bankroll. Contributions set each person’s share; the engine’s current picks are replayed thousands of times at pool scale. One unit is $100, as in My bets. Nothing here places a bet.'],
+  pool:['Pool predictor','A what-if for the group’s pooled bankroll. Contributions set each person’s share; the engine’s current picks are replayed thousands of times at pool scale. One unit is $100, as in My bets. Nothing here places a bet.'],
+  panel:['Model panel','Every pick is priced independently by three model families — Sarosh’s champion, a challenger refit, and a logistic model on stat differentials that shares nothing with either — with the de-vigged market as the standing skeptic. Lock means they agree. Cap means they disagree, and the panel stakes the pick on its most skeptical price instead of the champion’s.'],
   sim:['Engine simulation','The engine’s own Monte Carlo, computed on the server during the daily cycle over the exact picks locked in the ledger. The Theoretical fights page simulates individual matchups; this simulates the bankroll.'],
   confidence:['Confidence','A 0–100 stamp on each pick. It is hard-capped at 49 while the pick’s segment (favorites, underdogs) has little settled history or poor calibration — the engine refuses to sound sure before it has earned it.']}
  function explain(key){const e=EXPLAIN[key];if(e)popup(e[0],'<p>'+esc(e[1])+'</p>')}
@@ -228,13 +256,14 @@ const Engine=(()=>{
   const h=feed.bankroll.headline,picks=feed.picks
   const expNet=picks.reduce((a,p)=>a+p.stake*(p.model_prob*p.odds_decimal-1),0)
   let out=head
+  // Fork change — order: (a) hero Top bets, (b) Pool predictor directly
+  // under it, (c) the ledger detail (bankroll, simulation, settled,
+  // gate, training, movement, lanes). Nothing removed, only promoted.
+  out+=heroPanel()
+  out+=poolPanel()
   out+='<div class="tiles">'+tile('Bankroll',dollars(h.total))+tile('Staked · '+picks.length+' live',dollars(h.staked))+tile('Free cash',dollars(h.free))+tile('Expected net',sd(expNet),expNet>0?'green':expNet<0?'red':'')+'</div>'
   out+=simPanel()
-  out+=panel('Engine tickets','<div class="dk"><div class="dk-grid">'+(picks.length?picks.map(pickTicket).join(''):note('No open engine picks right now.'))+'</div></div>'
-   +note('Populated by the agent from the paper ledger — the same structure as My bets, with the engine as the bettor. Tickets lock before the event and cannot be edited afterwards.'))
-  if(feed.passes.length)out+=panel('Target prices · engine passes','<div class="dk"><div class="dk-grid">'+feed.passes.map(passTicket).join('')+'</div></div>')
   out+=panel('Settled results',feed.settled.length?grid(['Lane','Selection','Result','Stake','P/L'],feed.settled.map(b=>[esc(b.lane),esc(b.selection),esc(cap(b.result)),dollars(b.stake),'<span class="'+color(b.profit)+'">'+sd(b.profit)+'</span>'])):note('No settled engine bets yet.'+(picks.length?' First up: '+esc(picks[0].selection)+' · '+esc(when(picks[0].starts_at,'full'))+'.':'')))
-  out+=poolPanel()
   out+=gatePanel()
   out+=trainingPanel()
   out+=movePanel()
@@ -248,9 +277,22 @@ const Engine=(()=>{
 // Install: one more nav section, in the app's own idiom. titles drives
 // setNav() and readRoute(); render() is wrapped so 'engine' dispatches
 // here and every other view keeps the original renderer untouched.
+//
+// Fork changes (ours, marked): Engine LEADS the nav instead of sitting
+// last, and it is the landing view. boot.js resolves an empty hash via
+// readRoute('') and falls back to 'card'; mapping only the empty route
+// to 'engine' makes Top bets + the Pool predictor what the app opens
+// on, while every explicit hash (#card, #sim/…, #picks) and every nav
+// tap keeps his original routing exactly as it was.
 if(typeof titles!=='undefined'){
  titles.engine=['bolt','Engine']
+ const _flRest={...titles};for(const k of Object.keys(titles))delete titles[k]
+ titles.engine=_flRest.engine;for(const k of Object.keys(_flRest))if(k!=='engine')titles[k]=_flRest[k]
  if(typeof shortTitles!=='undefined')shortTitles.engine='Engine'
+ if(typeof readRoute==='function'){
+  const _flReadRoute=readRoute
+  readRoute=function(key){return key?_flReadRoute(key):'engine'}
+ }
  const _flRender=render
  render=function(){
   if(active==='engine'){

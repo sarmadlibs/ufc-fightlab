@@ -20,3 +20,7 @@
 .eng-set .eyebrow{margin-bottom:8px}
 .eng-pickrow{gap:10px}
 .eng-pickrow.eng-off{opacity:.45}
+/* Hero treatment for the Top bets panel (fork change): his own lime
+   token as the accent edge, nothing new introduced. */
+.eng-hero{border-color:var(--g)}
+.eng-hero-sub{margin:18px 0 8px}

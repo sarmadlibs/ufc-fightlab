@@ -1,11 +1,11 @@
 window.ENGINE_FEED_SNAPSHOT={
  "version": 1,
  "generator": "engine/feed.py",
- "generated_at": "2026-12-25T02:05:06Z",
+ "generated_at": "2026-12-25T08:33:54Z",
  "simulation": {
   "lane": "fightlab",
   "computed_by": "engine/simulator.py monte_carlo (server-side, at feed build)",
-  "run_at": "2026-12-25T02:05:06Z",
+  "run_at": "2026-12-25T08:33:54Z",
   "seed": 42,
   "sims": 10000,
   "n_picks": 6,
@@ -98,6 +98,21 @@ window.ENGINE_FEED_SNAPSHOT={
     "snapshots": 1,
     "first_seen": "2026-12-24T23:48:09Z",
     "last_seen": "2026-12-24T23:48:09Z"
+   },
+   "panel": {
+    "models": {
+     "challenger": 0.6254,
+     "champion": 0.6246,
+     "logistic": 0.5138
+    },
+    "median_prob": 0.6246,
+    "spread": 0.1116,
+    "market_prob": 0.5514,
+    "median_edge": 0.0732,
+    "verdict": "cap",
+    "mode": "gate",
+    "tolerance": 0.08,
+    "agreement": 0.554
    }
   },
   {
@@ -135,6 +150,21 @@ window.ENGINE_FEED_SNAPSHOT={
     "snapshots": 1,
     "first_seen": "2026-12-24T23:48:09Z",
     "last_seen": "2026-12-24T23:48:09Z"
+   },
+   "panel": {
+    "models": {
+     "challenger": 0.5211,
+     "champion": 0.5208,
+     "logistic": 0.3304
+    },
+    "median_prob": 0.5208,
+    "spread": 0.1907,
+    "market_prob": 0.4279,
+    "median_edge": 0.0929,
+    "verdict": "cap",
+    "mode": "gate",
+    "tolerance": 0.08,
+    "agreement": 0.237
    }
   },
   {
@@ -172,6 +202,21 @@ window.ENGINE_FEED_SNAPSHOT={
     "snapshots": 1,
     "first_seen": "2026-12-24T23:48:09Z",
     "last_seen": "2026-12-24T23:48:09Z"
+   },
+   "panel": {
+    "models": {
+     "challenger": 0.6499,
+     "champion": 0.6497,
+     "logistic": 0.5518
+    },
+    "median_prob": 0.6497,
+    "spread": 0.0981,
+    "market_prob": 0.3691,
+    "median_edge": 0.2806,
+    "verdict": "cap",
+    "mode": "gate",
+    "tolerance": 0.08,
+    "agreement": 0.608
    }
   },
   {
@@ -209,6 +254,21 @@ window.ENGINE_FEED_SNAPSHOT={
     "snapshots": 1,
     "first_seen": "2026-12-24T23:48:09Z",
     "last_seen": "2026-12-24T23:48:09Z"
+   },
+   "panel": {
+    "models": {
+     "challenger": 0.4323,
+     "champion": 0.4327,
+     "logistic": 0.2336
+    },
+    "median_prob": 0.4323,
+    "spread": 0.1991,
+    "market_prob": 0.2591,
+    "median_edge": 0.1732,
+    "verdict": "cap",
+    "mode": "gate",
+    "tolerance": 0.08,
+    "agreement": 0.204
    }
   },
   {
@@ -246,6 +306,21 @@ window.ENGINE_FEED_SNAPSHOT={
     "snapshots": 1,
     "first_seen": "2026-12-24T23:48:09Z",
     "last_seen": "2026-12-24T23:48:09Z"
+   },
+   "panel": {
+    "models": {
+     "challenger": 0.598,
+     "champion": 0.5997,
+     "logistic": 0.6308
+    },
+    "median_prob": 0.5997,
+    "spread": 0.0328,
+    "market_prob": 0.3775,
+    "median_edge": 0.2222,
+    "verdict": "lock",
+    "mode": "gate",
+    "tolerance": 0.08,
+    "agreement": 0.869
    }
   },
   {
@@ -283,6 +358,21 @@ window.ENGINE_FEED_SNAPSHOT={
     "snapshots": 1,
     "first_seen": "2026-12-24T23:48:09Z",
     "last_seen": "2026-12-24T23:48:09Z"
+   },
+   "panel": {
+    "models": {
+     "challenger": 0.6377,
+     "champion": 0.6403,
+     "logistic": 0.4867
+    },
+    "median_prob": 0.6377,
+    "spread": 0.1536,
+    "market_prob": 0.4675,
+    "median_edge": 0.1702,
+    "verdict": "cap",
+    "mode": "gate",
+    "tolerance": 0.08,
+    "agreement": 0.386
    }
   }
  ],
