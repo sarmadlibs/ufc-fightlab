@@ -1,0 +1,18 @@
+/* Engine section (agentic-ui) — additions only.
+   Everything visual comes from the app's own styles (panels, tiles,
+   .dk ticket cards, tables). These rules cover only the two things
+   the app has never needed before: pool contributor rows and the
+   pool distribution histogram. Colors use the app's tokens. */
+.eng-people{display:grid;gap:10px;margin:14px 0}
+.eng-person{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.eng-person input[type=text],.eng-person input[type=number],.eng-pool input[type=number]{
+ background:var(--bg);border:1px solid var(--line);border-radius:8px;
+ padding:9px 11px;color:inherit;font:inherit;min-height:41px}
+.eng-person input[type=text]{width:170px}
+.eng-person input[type=number]{width:110px}
+.eng-pool input[type=number]{width:120px}
+.eng-pool select{min-height:41px}
+.pool-hist{display:flex;align-items:flex-end;gap:2px;height:110px;margin:14px 0 6px}
+.pool-hist i{flex:1;background:#3a3f4a;border-radius:2px 2px 0 0;min-height:2px}
+.pool-hist i.neg{background:#6e3a40}
+.pool-hist i.med{background:var(--g)}

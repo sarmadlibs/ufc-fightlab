@@ -1,0 +1,226 @@
+// Engine — the paper-trading engine's section inside FightLab.
+//
+// The engine (engine/feed.py, running server-side in the daily cycle)
+// locks paper picks in an immutable ledger, runs its own Monte Carlo
+// on the locked set, and enriches each pick with Groq (a one-line why
+// and a news/injury flag). All of that is cached into feed.json; this
+// page fetches feed.json — or the baked snapshot in engine-feed.js —
+// and calls nothing itself. No odds calls, no Groq calls, no keys
+// exist in the browser. Pool mode below is the only in-page
+// simulation, and it is a what-if on the engine's published set,
+// alongside (never replacing) the Theoretical fights fight sim.
+//
+// Rendering reuses the app's own anatomy: DK ticket cards (same
+// classes as dk-cards.js), My bets tiles, Model report panels. Dates
+// and stamps come from the feed, never from constants here.
+const Engine=(()=>{
+ let feed=null,loading=false
+ const pool={size:1000,trials:10000,results:null,lastRun:null,
+  people:[{name:'Sarosh',amount:250},{name:'Zad',amount:250},
+          {name:'Ben',amount:250},{name:'Sarmad',amount:250}]}
+ const sd=v=>v==null?'—':(v>0?'+':'')+dollars(v)
+ const cap=s=>s?s[0].toUpperCase()+s.slice(1):''
+ const meta=(label,val,cl='')=>'<span><small>'+esc(label)+'</small><b class="'+cl+'">'+esc(val)+'</b></span>'
+ const initials=n=>String(n||'').split(' ').map(x=>x[0]).slice(0,2).join('')
+ const info=(key,label)=>' <button type="button" class="fh-info" aria-label="Explain '+esc(label)+'" onclick="Engine.explain(\''+key+'\')">i</button>'
+ const legRow=(name,other,oddsAm)=>'<div class="dk-leg"><span class="avatar"><span>'+esc(initials(name))+'</span></span><div><b>'+esc(name)+'</b><small>Moneyline · vs '+esc(other||'')+'</small></div><strong>'+(oddsAm?am(oddsAm):'—')+'</strong></div>'
+
+ // -- feed loading ---------------------------------------------------
+ async function load(){
+  if(feed||loading)return
+  loading=true
+  for(const url of ['/feed.json','feed.json']){
+   try{const r=await fetch(url,{cache:'no-store'});if(r.ok){feed=await r.json();break}}catch(e){}
+  }
+  if(!feed&&typeof ENGINE_FEED_SNAPSHOT!=='undefined')feed=ENGINE_FEED_SNAPSHOT
+  loading=false
+  if(active==='engine')render()
+ }
+ function mount(){load();syncShares()}
+
+ // -- tickets (his DK anatomy, fed by the ledger) --------------------
+ function pickTicket(p){
+  const d=p.odds_decimal,stress=Math.max(0,p.model_prob-.05),roi=p.model_prob*d-1
+  const groq=(p.why?'<p>'+esc(p.why)+'</p>':'')+(p.news_flag?'<p class="red">News check · '+esc(p.news_flag)+'</p>':'')
+  return '<article class="dk-ticket dk-chosen">'
+  +'<div class="dk-row"><span class="dk-eyebrow">Moneyline · Entered '+am(p.odds_american)+'</span><span class="dk-decision green">Plan stake '+dollars(p.stake)+'</span></div>'
+  +legRow(p.selection,p.opponent,p.odds_american)
+  +'<div class="dk-stats">'+meta('Hit chance',pct(p.model_prob))+meta('Est. ROI',pct(roi),roi>0?'green':'red')+meta('Win net',dollars(p.win_net),'green')+'</div>'
+  +'<div class="dk-scale" aria-hidden="true"><i style="width:'+(p.model_prob*100)+'%"></i><b style="left:'+(100/d)+'%"></b></div>'
+  +'<div class="dk-note">Stress '+pct(stress)+' · Break-even '+pct(1/d)+'</div>'
+  +'<details data-ticket="engine-'+p.pick_id+'"><summary>How this was priced</summary>'
+  +groq
+  +kv('Engine model',pct(p.model_prob))+kv('Market, no vig',pct(p.market_prob))+kv('Edge',pp(p.edge))+kv('After stress',pct(stress))
+  +(p.confidence==null?'':kv('Confidence',p.confidence+' / 100'))+kv('Segment',esc(cap(p.segment||'')))+kv('Model version',esc(p.model_version))
+  +kv('Priced',esc(when(p.priced_at,'stamp'))+' ET · DraftKings')
+  +'<p>Locked in the paper ledger before the event. Locked picks are immutable — the engine cannot edit or delete a loser after the fact.</p></details></article>'
+ }
+ function passTicket(p){
+  const d=p.odds_decimal,stress=Math.max(0,p.model_prob-.05)
+  return '<article class="dk-ticket">'
+  +'<div class="dk-row"><span class="dk-eyebrow">Moneyline · DK '+am(p.odds_american)+'</span><span class="dk-decision">Watch for a price</span></div>'
+  +legRow(p.selection,p.opponent,p.odds_american)
+  +'<div class="dk-stats">'+meta('Hit chance',pct(p.model_prob))+meta('Current odds',am(p.odds_american))+meta('Target odds',p.target_american?am(p.target_american):'—')+'</div>'
+  +'<div class="dk-scale" aria-hidden="true"><i style="width:'+(p.model_prob*100)+'%"></i><b style="left:'+(100/d)+'%"></b></div>'
+  +'<div class="dk-note">Stress '+pct(stress)+' · Target before rounding</div>'
+  +'<details data-ticket="engine-pass-'+esc(p.event_id)+'"><summary>How this was priced</summary>'
+  +kv('Engine model',pct(p.model_prob))+kv('Market, no vig',pct(p.market_prob))+kv('Edge',pp(p.edge))+kv('After stress',pct(stress))+kv('Target after stress',p.target_american?am(p.target_american):'—')
+  +'<p>'+esc(p.reason)+'. The engine bets this only at '+am(p.target_american)+' or better — the whole price where the stressed chance clears break-even with the 4% edge the runner requires.</p></details></article>'
+ }
+
+ // -- panels -----------------------------------------------------------
+ function simPanel(){
+  const s=feed.simulation
+  if(!s)return ''
+  return panel('Engine simulation'+info('sim','engine simulation'),
+   '<div class="tiles">'
+   +tile('Median ending',dollars(s.median_ending),s.median_ending>=s.starting_bankroll?'green':'red')
+   +tile('Mean ending',dollars(s.mean_ending))
+   +tile('Band · 5th–95th',dollars(s.p5_ending)+' – '+dollars(s.p95_ending))
+   +tile('Profit chance',pct(s.p_profit),'green')+'</div>'
+   +kv('Simulations',num(s.sims)+' runs · '+num(s.n_picks)+' locked picks · seed '+s.seed)
+   +kv('Ruin chance',pct(s.p_ruin))
+   +kv('Worst / best run',dollars(s.min_ending)+' / '+dollars(s.max_ending))
+   +kv('Computed','Server-side by the engine · '+esc(when(s.run_at,'stamp'))+' ET')
+   +note('The engine runs this Monte Carlo on its locked picks during the daily cycle, on the server — these are the engine’s numbers, not a browser estimate. Each run settles every pick on the model’s own probability. It shows what the probabilities imply, not whether they are right; the gate below is the judge of that.'))
+ }
+ function gatePanel(){
+  const g=feed.gate
+  return panel('The gate'+info('gate','the gate'),
+   '<div class="tiles">'
+   +tile('Gate status',esc(g.status),g.status==='READY'?'green':'red')
+   +tile('Settled bets',num(g.settled)+' / '+num(g.needed))
+   +tile('Criteria failing',num(g.failing.length))
+   +tile('Open picks',num(feed.picks.length))+'</div>'
+   +grid(['Check','Status','Now'],g.criteria.map(c=>[esc(c.name),c.ok?'<span class="green">Pass</span>':'<span class="red">Not yet</span>',esc(c.detail)]))
+   +note('The engine stays on paper until every check passes on '+num(g.needed)+' settled bets. No manual override exists in the engine — a lane earns real-money consideration, it is never granted it.'))
+ }
+ function trainingPanel(){
+  const t=feed.training,m=t.mma
+  const rows=(t.leagues||[]).map(l=>'<tr><td>'+esc(l.label)+'</td><td>'+(l.benched?'<span class="red">Training only</span>':'<span class="green">Paper lane ready</span>')+'</td><td>'+(l.games_counted==null?'—':num(l.games_counted))+'</td><td>'+pct(l.accuracy)+'</td><td>'+(l.brier==null?'—':N(l.brier,3))+'</td><td>'+(l.calibration_error==null?'—':N(l.calibration_error*100,1)+' pts')+'</td></tr>').join('')
+  return panel('Training report',
+   (m?kv('MMA · model',esc(m.model_version||''))+kv('MMA · training bets',num(m.bets_locked||0)+' locked · '+num(m.wins||0)+' won')+kv('MMA · training ROI',pct(m.roi))+kv('MMA · Brier, model vs market',N(m.brier_model,3)+' / '+N(m.brier_market,3)):'')
+   +'<div class="tablewrap"><table><thead><tr><th>Sport</th><th>Status</th><th>Counted</th><th>Accuracy</th><th>Brier</th><th>Cal. error</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+   +(t.soccer?'<div class="caution">'+esc(t.soccer.note)+'</div>':'')
+   +note('Training is walk-forward replay on historical data — no future results leak into a price. A sport with no historical odds reports accuracy only; its market test is the live paper lane itself.'))
+ }
+ function movePanel(){
+  const rows=[...feed.picks,...feed.passes].filter(p=>p.movement)
+  if(!rows.length)return ''
+  return panel('Odds movement · engine fights',
+   grid(['Fight','Open','Last','Move','High','Low'],rows.map(p=>[esc(p.selection),am(p.movement.open_american),am(p.movement.last_american),'<span class="'+color(p.movement.move_american)+'">'+(p.movement.move_american>0?'+':'')+p.movement.move_american+'</span>',am(p.movement.high_american),am(p.movement.low_american)]))
+   +note('From the engine’s own odds snapshots, taken every cycle. Prices are DraftKings via the provider chain.'))
+ }
+ function lanesPanel(){
+  const lanes=feed.bankroll.lanes||[]
+  if(lanes.length<2)return ''
+  return panel('Lanes',grid(['Lane','Bankroll','Staked (open)','Settled','Free'],
+   lanes.map(l=>[esc(l.label),dollars(l.current),dollars(l.staked_open),num(l.settled_bets)+' · '+sd(l.settled_profit),dollars(l.free)]))
+   +note('Every lane starts at $1,000 paper and faces the same gate. Lanes are comparable because the rules never change between them.'))
+ }
+
+ // -- pool mode (bankroll-level what-if; the fight sim is untouched) --
+ function poolSize(n){pool.size=+n||0;pool.people.forEach(p=>p.amount=Math.round(pool.size/4*100)/100);pool.results=null;render()}
+ function poolCustom(v){poolSize(+v||0)}
+ function poolTrials(v){pool.trials=+v||10000;pool.results=null;const o=el('poolOut');if(o)o.innerHTML=note('Settings changed — run the simulation again.')}
+ function poolName(i,v){pool.people[i].name=v}
+ function poolAmount(i,v){pool.people[i].amount=+v||0;pool.results=null;syncShares();const o=el('poolOut');if(o&&pool.lastRun)o.innerHTML=note('Amounts changed — run the simulation again.')}
+ function syncShares(){
+  const total=pool.people.reduce((a,p)=>a+(+p.amount||0),0)
+  pool.people.forEach((p,i)=>{const s=el('engShare'+i);if(s)s.textContent=(total>0?((+p.amount||0)/total*100).toFixed(1):'0.0')+'% · '+((+p.amount||0)/100).toFixed(2).replace(/\.?0+$/,'')+' units'})
+ }
+ function runPool(){
+  if(!feed||!feed.picks.length){notify('No engine picks to simulate yet.');return}
+  const scale=pool.size/1000
+  const legs=feed.picks.map(p=>({prob:p.model_prob,stake:p.stake*scale,win:p.stake*scale*(p.odds_decimal-1)}))
+  const totalIn=legs.reduce((a,l)=>a+l.stake,0)
+  let state=987654321
+  const rng=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/4294967296}
+  const n=pool.trials,res=new Float64Array(n)
+  for(let i=0;i<n;i++){let pnl=0;for(const l of legs)pnl+=rng()<l.prob?l.win:-l.stake;res[i]=pnl}
+  const sorted=[...res].sort((a,b)=>a-b)
+  const median=sorted[Math.floor(n/2)],best=sorted[n-1],worst=sorted[0]
+  const pProfit=res.reduce((a,x)=>a+(x>0?1:0),0)/n
+  const totalContrib=pool.people.reduce((a,p)=>a+(+p.amount||0),0)
+  const people=pool.people.map(p=>{const share=totalContrib>0?(+p.amount||0)/totalContrib:0
+   return {name:p.name||'—',amount:+p.amount||0,units:(+p.amount||0)/100,share,typical:share*median,best:share*best,worst:share*worst}})
+  const B=24,counts=new Array(B).fill(0),span=(best-worst)||1
+  res.forEach(x=>{counts[Math.min(B-1,Math.floor((x-worst)/span*B))]++})
+  const maxC=Math.max(...counts),medBucket=Math.min(B-1,Math.floor((median-worst)/span*B))
+  const hist='<div class="pool-hist" aria-hidden="true">'+counts.map((c,i)=>{const mid=worst+(i+.5)/B*span;return '<i class="'+(i===medBucket?'med':mid<0?'neg':'')+'" style="height:'+Math.max(2,c/maxC*100)+'%"></i>'}).join('')+'</div>'
+  pool.lastRun={median,best,worst,pProfit,totalIn,people}
+  pool.results='<div class="tiles">'
+   +tile('Typical result',sd(median),median>0?'green':median<0?'red':'')
+   +tile('Profit chance',pct(pProfit),'green')
+   +tile('Best run',sd(best),'green')
+   +tile('Worst run',sd(worst),'red')+'</div>'
+   +kv('Money in · total staked',dollars(totalIn))
+   +kv('Money back · typical',dollars(totalIn+median))
+   +hist
+   +grid(['Person','Put in','Units','Share','Typical result'],people.map(p=>[esc(p.name),dollars(p.amount),N(p.units,2),pct(p.share),'<span class="'+color(p.typical)+'">'+sd(p.typical)+'</span>']))
+   +note('Shares follow contributions, so each person’s typical, best and worst scale with the pool’s. One unit is $100, the My bets convention. Simulation only — no bets are placed, and past simulation is not a promise.')
+  const o=el('poolOut');if(o)o.innerHTML=pool.results
+ }
+ function poolPanel(){
+  return panel('Pool simulator'+info('pool','pool simulator'),
+   '<div class="eng-pool"><div class="row btw"><div class="row">'
+   +[1000,5000,10000].map(n=>'<button class="btn '+(pool.size===n?'primary':'subtle')+'" onclick="Engine.poolSize('+n+')">$'+num(n)+'</button>').join('')
+   +'<label>Custom pool $<input type="number" min="0" step="50" value="'+pool.size+'" onchange="Engine.poolCustom(this.value)"></label></div>'
+   +'<label>Trials <select onchange="Engine.poolTrials(this.value)">'+opts([[1000,'1,000'],[10000,'10,000'],[100000,'100,000'],[1000000,'1,000,000']],pool.trials)+'</select></label></div>'
+   +'<div class="eng-people">'+pool.people.map((p,i)=>'<div class="eng-person"><input type="text" value="'+esc(p.name)+'" aria-label="Name" oninput="Engine.poolName('+i+',this.value)"><label>$<input type="number" min="0" step="10" value="'+p.amount+'" aria-label="Contribution" oninput="Engine.poolAmount('+i+',this.value)"></label><span class="mini" id="engShare'+i+'"></span></div>').join('')+'</div>'
+   +btn('Run pool simulation','Engine.runPool()','primary','sim')
+   +'<div id="poolOut">'+(pool.results||note('Runs the engine’s current pick set at the pool size — stakes scale from the engine’s $1,000 lane stakes, and every pick settles on the model’s own probability. This is a bankroll what-if beside the fight simulator, not a replacement for it.'))+'</div></div>')
+ }
+
+ // -- explainers (his circled-i treatment, his popup) ------------------
+ const EXPLAIN={
+  gate:['The gate','The engine must settle 300 paper bets with positive closing-line value and profit, a Brier score better than the market’s, calibration error under 5 points and max drawdown under 25% before real money is even discussed. Until then everything is paper.'],
+  pool:['Pool simulator','A what-if for the group’s pooled bankroll. Contributions set each person’s share; the engine’s current picks are replayed thousands of times at pool scale. One unit is $100, as in My bets. Nothing here places a bet.'],
+  sim:['Engine simulation','The engine’s own Monte Carlo, computed on the server during the daily cycle over the exact picks locked in the ledger. The Theoretical fights page simulates individual matchups; this simulates the bankroll.'],
+  confidence:['Confidence','A 0–100 stamp on each pick. It is hard-capped at 49 while the pick’s segment (favorites, underdogs) has little settled history or poor calibration — the engine refuses to sound sure before it has earned it.']}
+ function explain(key){const e=EXPLAIN[key];if(e)popup(e[0],'<p>'+esc(e[1])+'</p>')}
+
+ // -- the view -----------------------------------------------------------
+ function view(){
+  const stamp=feed&&feed.odds_checked_at?'<div class="sync"><span>Odds checked<b>'+esc(when(feed.odds_checked_at,'stamp'))+' ET</b></span></div>':''
+  const head=pageTitle('Engine','Paper trading · DraftKings · Analysis only · No wagers placed',stamp)
+  if(!feed)return head+note(loading?'Loading the engine feed…':'Engine feed unavailable. Showing nothing rather than stale numbers — refresh shortly.')
+  const h=feed.bankroll.headline,picks=feed.picks
+  const expNet=picks.reduce((a,p)=>a+p.stake*(p.model_prob*p.odds_decimal-1),0)
+  let out=head
+  out+='<div class="tiles">'+tile('Bankroll',dollars(h.total))+tile('Staked · '+picks.length+' live',dollars(h.staked))+tile('Free cash',dollars(h.free))+tile('Expected net',sd(expNet),expNet>0?'green':expNet<0?'red':'')+'</div>'
+  out+=simPanel()
+  out+=panel('Engine tickets','<div class="dk"><div class="dk-grid">'+(picks.length?picks.map(pickTicket).join(''):note('No open engine picks right now.'))+'</div></div>'
+   +note('Populated by the agent from the paper ledger — the same structure as My bets, with the engine as the bettor. Tickets lock before the event and cannot be edited afterwards.'))
+  if(feed.passes.length)out+=panel('Target prices · engine passes','<div class="dk"><div class="dk-grid">'+feed.passes.map(passTicket).join('')+'</div></div>')
+  out+=panel('Settled results',feed.settled.length?grid(['Lane','Selection','Result','Stake','P/L'],feed.settled.map(b=>[esc(b.lane),esc(b.selection),esc(cap(b.result)),dollars(b.stake),'<span class="'+color(b.profit)+'">'+sd(b.profit)+'</span>'])):note('No settled engine bets yet.'+(picks.length?' First up: '+esc(picks[0].selection)+' · '+esc(when(picks[0].starts_at,'full'))+'.':'')))
+  out+=poolPanel()
+  out+=gatePanel()
+  out+=trainingPanel()
+  out+=movePanel()
+  out+=lanesPanel()
+  return out
+ }
+ return {view,mount,load,runPool,poolSize,poolCustom,poolTrials,poolName,poolAmount,explain,
+         get feed(){return feed},get pool(){return pool},get lastRun(){return pool.lastRun}}
+})()
+
+// Install: one more nav section, in the app's own idiom. titles drives
+// setNav() and readRoute(); render() is wrapped so 'engine' dispatches
+// here and every other view keeps the original renderer untouched.
+if(typeof titles!=='undefined'){
+ titles.engine=['bolt','Engine']
+ if(typeof shortTitles!=='undefined')shortTitles.engine='Engine'
+ const _flRender=render
+ render=function(){
+  if(active==='engine'){
+   if(typeof Sports!=='undefined'&&typeof window!=='undefined'&&window.location)Sports.leagueBar()
+   setNav()
+   if(main.setAttribute)main.setAttribute('data-page','engine')
+   main.innerHTML=Engine.view()
+   Engine.mount()
+   return
+  }
+  _flRender()
+ }
+}
