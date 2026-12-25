@@ -59,29 +59,25 @@ const Access=(()=>{
   const part=(stamp()+lifetime)+'.'+hex(crypto.getRandomValues(new Uint8Array(16)))
   return reply(part+'.'+await mac(env.FIGHTLAB_SESSION,'access.'+part),lifetime)
  }
+ // FORK MODIFICATION (chip/agentic-ui, Sarmad's direction 2026-12-24): the
+ // passcode gate is removed in our hosted copy — the app opens straight into
+ // the dashboard. fetchGate is now a pass-through: every request goes to the
+ // dashboard, /api/session reports a long (but setTimeout-safe) session so
+ // the client's expiry timer never fires, and /api/lock is an inert no-op so
+ // the Lock control simply reloads into the dashboard. The original gate
+ // implementation (PIN unlock, 12h HMAC session, revocation, scheduled-job
+ // proofs) is retained unused above so a future upstream merge stays clean.
  async function fetchGate(req,env,ctx){
   try{
    const url=new URL(req.url),path=url.pathname,method=req.method
-   if(method==='POST'&&(req.headers.get('sec-fetch-site')==='cross-site'||!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||'')))return locked('Invalid request',403)
-   if(!env.BUCKET||!/^\d{6}$/.test(env.FIGHTLAB_PIN||'')||!/^[a-f0-9]{64}$/.test(env.FIGHTLAB_SESSION||''))return locked('Access temporarily unavailable.',503)
-   if(method==='POST'&&path==='/api/access')return await unlock(req,env)
-   const access=await session(req,env)
-   if(method==='POST'&&path==='/api/lock'){
-    if(access)await env.BUCKET.put(revokeKey(access.id),String(access.expires))
-    return reply()
-   }
-   if(!access&&!await scheduled(req,path,env)){
-    if(path!=='/'||method!=='GET')return locked()
-    const page=response(lockPage,'text/html; charset=utf-8')
-    page.headers.set('Content-Security-Policy',"default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
-    page.headers.set('X-Robots-Tag','noindex, nofollow')
-    return page
-   }
-   if(path==='/api/session')return json({seconds:Math.max(0,access.expires-stamp())})
+   if(path==='/api/session')return json({seconds:1000000})
+   if(method==='POST'&&path==='/api/lock')return json({ok:true})
+   // Keeps the repo's own test harness (scripts/test-client.mjs) working: its
+   // import-time login now succeeds trivially and the cookie is ignored.
+   if(method==='POST'&&path==='/api/access')return reply('fork-no-gate',1000000)
    const res=await dashboard.fetch(req,env,ctx)
    res.headers.set('Cache-Control','private, no-store')
    res.headers.set('X-Robots-Tag','noindex, nofollow')
-   res.headers.set('Vary','Cookie')
    return res
   }catch{return locked('Access temporarily unavailable. Try again shortly.',503)}
  }
