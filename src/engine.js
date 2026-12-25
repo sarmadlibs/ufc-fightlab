@@ -15,7 +15,7 @@
 // and stamps come from the feed, never from constants here.
 const Engine=(()=>{
  let feed=null,loading=false
- const pool={size:1000,trials:10000,results:null,lastRun:null,
+ const pool={size:1000,trials:10000,results:null,lastRun:null,selected:null,
   people:[{name:'Sarosh',amount:250},{name:'Zad',amount:250},
           {name:'Ben',amount:250},{name:'Sarmad',amount:250}]}
  const sd=v=>v==null?'—':(v>0?'+':'')+dollars(v)
@@ -129,10 +129,48 @@ const Engine=(()=>{
   const total=pool.people.reduce((a,p)=>a+(+p.amount||0),0)
   pool.people.forEach((p,i)=>{const s=el('engShare'+i);if(s)s.textContent=(total>0?((+p.amount||0)/total*100).toFixed(1):'0.0')+'% · '+((+p.amount||0)/100).toFixed(2).replace(/\.?0+$/,'')+' units'})
  }
+ const segRank=p=>p.segment==='favorite'?0:p.segment==='underdog'?1:2
+ const rankedPicks=()=>[...feed.picks].sort((a,b)=>(b.edge-a.edge)||(segRank(a)-segRank(b)))
+ const selPicks=()=>!feed?[]:pool.selected?feed.picks.filter(p=>pool.selected.includes(p.pick_id)):[...feed.picks]
+ function pickTop(){
+  if(!feed||!feed.picks.length){
+   const o=el('poolOut')
+   if(o)o.innerHTML=note('No qualifying engine picks right now — the engine has no locked pick with an edge worth staking, so there is nothing to simulate. The set appears here after the next cycle locks picks.')
+   return
+  }
+  // The engine's best current set across every lane: the locked picks
+  // (passes and target prices are never included), ranked by edge,
+  // favorites ahead of underdogs at equal edge — the order the training
+  // evidence supports. Stakes follow the engine's own staking rules at
+  // the pool size, via runPool's scaling.
+  pool.selected=rankedPicks().map(p=>p.pick_id)
+  pool.results=null
+  render()
+  runPool()
+ }
+ function poolToggle(id){
+  const cur=pool.selected?[...pool.selected]:feed.picks.map(p=>p.pick_id)
+  const i=cur.indexOf(id)
+  if(i>=0)cur.splice(i,1);else cur.push(id)
+  pool.selected=cur;pool.results=null
+  const had=pool.lastRun;pool.lastRun=null
+  render()
+  if(had){const o=el('poolOut');if(o)o.innerHTML=note('Selection changed — run the simulation again.')}
+ }
+ function poolSetRows(){
+  if(!feed||!feed.picks.length)return ''
+  const rows=rankedPicks().map(p=>{
+   const on=!pool.selected||pool.selected.includes(p.pick_id)
+   return '<div class="dk-leg eng-pickrow'+(on?'':' eng-off')+'"><span class="avatar"><span>'+esc(initials(p.selection))+'</span></span><div><b>'+esc(p.selection)+'</b><small>Moneyline · vs '+esc(p.opponent||'')+' · Edge '+pp(p.edge)+' · '+esc(cap(p.segment||''))+'</small></div><strong>'+am(p.odds_american)+'</strong><span class="mini">'+dollars(p.stake*(pool.size/1000))+'</span><button type="button" class="btn '+(on?'subtle':'primary')+'" onclick="Engine.poolToggle('+p.pick_id+')">'+(on?'Unpick':'Include')+'</button></div>'
+  }).join('')
+  return '<div class="eng-set"><div class="eyebrow">The set · ranked by edge</div>'+rows+'</div>'
+ }
  function runPool(){
   if(!feed||!feed.picks.length){notify('No engine picks to simulate yet.');return}
+  const picks=selPicks()
+  if(!picks.length){notify('No picks selected — include at least one ticket, or tap Pick top bets for me.');return}
   const scale=pool.size/1000
-  const legs=feed.picks.map(p=>({prob:p.model_prob,stake:p.stake*scale,win:p.stake*scale*(p.odds_decimal-1)}))
+  const legs=picks.map(p=>({prob:p.model_prob,stake:p.stake*scale,win:p.stake*scale*(p.odds_decimal-1)}))
   const totalIn=legs.reduce((a,l)=>a+l.stake,0)
   let state=987654321
   const rng=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/4294967296}
@@ -167,9 +205,11 @@ const Engine=(()=>{
    +[1000,5000,10000].map(n=>'<button class="btn '+(pool.size===n?'primary':'subtle')+'" onclick="Engine.poolSize('+n+')">$'+num(n)+'</button>').join('')
    +'<label>Custom pool $<input type="number" min="0" step="50" value="'+pool.size+'" onchange="Engine.poolCustom(this.value)"></label></div>'
    +'<label>Trials <select onchange="Engine.poolTrials(this.value)">'+opts([[1000,'1,000'],[10000,'10,000'],[100000,'100,000'],[1000000,'1,000,000']],pool.trials)+'</select></label></div>'
+   +poolSetRows()
    +'<div class="eng-people">'+pool.people.map((p,i)=>'<div class="eng-person"><input type="text" value="'+esc(p.name)+'" aria-label="Name" oninput="Engine.poolName('+i+',this.value)"><label>$<input type="number" min="0" step="10" value="'+p.amount+'" aria-label="Contribution" oninput="Engine.poolAmount('+i+',this.value)"></label><span class="mini" id="engShare'+i+'"></span></div>').join('')+'</div>'
+   +btn('Pick top bets for me','Engine.pickTop()','primary','bolt')
    +btn('Run pool simulation','Engine.runPool()','primary','sim')
-   +'<div id="poolOut">'+(pool.results||note('Runs the engine’s current pick set at the pool size — stakes scale from the engine’s $1,000 lane stakes, and every pick settles on the model’s own probability. This is a bankroll what-if beside the fight simulator, not a replacement for it.'))+'</div></div>')
+   +'<div id="poolOut">'+(pool.results||note('Runs the selected set at the pool size — stakes scale from the engine’s $1,000 lane stakes, and every pick settles on the model’s own probability. This is a bankroll what-if beside the fight simulator, not a replacement for it.'))+'</div></div>')
  }
 
  // -- explainers (his circled-i treatment, his popup) ------------------
@@ -201,7 +241,7 @@ const Engine=(()=>{
   out+=lanesPanel()
   return out
  }
- return {view,mount,load,runPool,poolSize,poolCustom,poolTrials,poolName,poolAmount,explain,
+ return {view,mount,load,runPool,pickTop,poolToggle,poolSize,poolCustom,poolTrials,poolName,poolAmount,explain,
          get feed(){return feed},get pool(){return pool},get lastRun(){return pool.lastRun}}
 })()
 

@@ -16,3 +16,7 @@
 .pool-hist i{flex:1;background:#3a3f4a;border-radius:2px 2px 0 0;min-height:2px}
 .pool-hist i.neg{background:#6e3a40}
 .pool-hist i.med{background:var(--g)}
+.eng-set{margin:14px 0}
+.eng-set .eyebrow{margin-bottom:8px}
+.eng-pickrow{gap:10px}
+.eng-pickrow.eng-off{opacity:.45}
