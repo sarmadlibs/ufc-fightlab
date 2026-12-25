@@ -21,6 +21,7 @@ const Engine=(()=>{
  const sd=v=>v==null?'—':(v>0?'+':'')+dollars(v)
  const cap=s=>s?s[0].toUpperCase()+s.slice(1):''
  const meta=(label,val,cl='')=>'<span><small>'+esc(label)+'</small><b class="'+cl+'">'+esc(val)+'</b></span>'
+ const bigStat=(label,val,cl='',sub='')=>'<div class="eng-bigstat"><small>'+esc(label)+'</small><strong class="'+cl+'">'+esc(val)+'</strong>'+(sub?'<span>'+esc(sub)+'</span>':'')+'</div>'
  const initials=n=>String(n||'').split(' ').map(x=>x[0]).slice(0,2).join('')
  const info=(key,label)=>' <button type="button" class="fh-info" aria-label="Explain '+esc(label)+'" onclick="Engine.explain(\''+key+'\')">i</button>'
  const legRow=(name,other,oddsAm)=>'<div class="dk-leg"><span class="avatar"><span>'+esc(initials(name))+'</span></span><div><b>'+esc(name)+'</b><small>Moneyline · vs '+esc(other||'')+'</small></div><strong>'+(oddsAm?am(oddsAm):'—')+'</strong></div>'
@@ -49,6 +50,42 @@ const Engine=(()=>{
   let out=kv('Panel verdict',esc(cap(pan.verdict)))+(pan.spread==null?'':kv('Panel spread',(pan.spread*100).toFixed(1)+' pts'))
   if(pan.models)for(const k of ['champion','challenger','logistic'])if(pan.models[k]!=null)out+=kv('Panel · '+cap(k),pct(pan.models[k]))
   return out
+ }
+
+ // -- hero: today's top bets as a landing hero (fork change: a real
+ // hero, not a data panel — a one-line summary, one spotlight bet,
+ // the rest as a ranked one-line digest; the full tickets live
+ // further down the view in ticketsPanel) --
+ const epct=x=>x==null?'—':(x>0?'+':'')+N(x*100,1)+'%'
+ function verdictBadge(p){
+  const pan=p.panel;if(!pan||!pan.verdict)return ''
+  const label={lock:'Panel · Lock',cap:'Panel · Cap',reject:'Panel · Reject',pass:'Panel · Pass'}[pan.verdict]||('Panel · '+cap(pan.verdict))
+  return '<span class="eng-badge eng-badge-'+esc(pan.verdict)+'">'+esc(label)+'</span>'
+ }
+ function heroBlock(){
+  const ranked=rankedPicks()
+  if(!ranked.length)return panel('Top bets',note('No open engine picks right now.'))
+  const top=ranked[0],s=feed.simulation
+  const summary='<div class="eng-summary"><b>'+num(ranked.length)+' picks</b><span class="eng-dot">·</span>Top edge <b class="green">'+epct(top.edge)+'</b>'
+   +(s?'<span class="eng-dot">·</span><b>'+pct(s.p_profit,0)+'</b> profit chance':'')+'</div>'
+  const spot='<article class="eng-spot">'
+   +'<div class="eng-spot-top"><span class="eng-rank">#1 · Top bet</span>'+verdictBadge(top)+'</div>'
+   +'<div class="eng-spot-names"><strong>'+esc(top.selection)+'</strong><span>vs '+esc(top.opponent||'')+' · '+esc(top.lane_label||cap(top.lane||''))+'</span></div>'
+   +'<div class="eng-spot-nums">'
+   +'<div><small>Odds</small><b class="eng-odds-big">'+am(top.odds_american)+'</b></div>'
+   +'<div><small>Edge</small><b class="eng-edge-big">'+epct(top.edge)+'</b></div>'
+   +'<div><small>Stake</small><b>'+dollars(top.stake)+'</b></div>'
+   +'</div>'
+   +'<div class="eng-spot-line">Model '+pct(top.model_prob)+' vs market '+pct(top.market_prob)+' · Win net <b class="green">'+dollars(top.win_net)+'</b></div>'
+   +'</article>'
+  const rows=ranked.slice(1).map((p,i)=>'<div class="eng-drow"><span class="eng-drank">'+(i+2)+'</span><span class="eng-dname">'+esc(p.selection)+'</span><span class="eng-dodds">'+am(p.odds_american)+'</span><span class="eng-dedge">'+epct(p.edge)+'</span><span class="eng-dstake">'+dollars(p.stake)+'</span></div>').join('')
+  const passLine=feed.passes.length?'<div class="eng-passes">Waiting on price: '+feed.passes.map(p=>'<b>'+esc(String(p.selection).split(' ').slice(-1)[0])+' '+am(p.target_american)+'</b>').join(' · ')+'</div>':''
+  return '<section class="eng-hero2">'
+   +'<div class="eng-eyebrow"><span>Today’s top bets</span><span class="eng-hdate">'+esc(when(feed.generated_at,'full'))+'</span></div>'
+   +summary+spot
+   +(rows?'<div class="eng-digest">'+rows+'</div>':'')
+   +passLine
+   +'</section>'
  }
 
  // -- tickets (his DK anatomy, fed by the ledger) --------------------
@@ -82,17 +119,18 @@ const Engine=(()=>{
   +'<p>'+esc(p.reason)+'. The engine bets this only at '+am(p.target_american)+' or better — the whole price where the stressed chance clears break-even with the 4% edge the runner requires.</p></details></article>'
  }
 
- // -- hero: the top bets, ranked by edge (fork change: this panel leads
- // the view — it is the landing experience, not the last tab's attic) --
- function heroPanel(){
+ // -- the full tickets, further down the view (fork change: the hero
+ // above is the digest of this same set; this panel is the detail —
+ // pricing disclosures, per-model panel rows, stress tests) --
+ function ticketsPanel(){
   const ranked=rankedPicks()
   let body='<div class="dk"><div class="dk-grid">'
    +(ranked.length?ranked.map(pickTicket).join(''):note('No open engine picks right now.'))
    +'</div></div>'
   if(feed.passes.length)body+='<div class="eyebrow eng-hero-sub">Target prices · engine passes</div>'
    +'<div class="dk"><div class="dk-grid">'+feed.passes.map(passTicket).join('')+'</div></div>'
-  body+=note('The engine’s current pick set, ranked by edge — the tickets it stakes today, each with the model panel’s verdict on its face. Passes sit beneath at the target price that would change its mind.')
-  return panel('Top bets'+info('panel','model panel'),body,'','eng-hero')
+  body+=note('Every locked pick as its full ticket, ranked by edge — how it was priced, the model panel’s verdict and the stress test. Passes sit beneath at the target price that would change the engine’s mind.')
+  return panel('Full tickets'+info('panel','model panel'),body)
  }
 
  // -- panels -----------------------------------------------------------
@@ -174,6 +212,7 @@ const Engine=(()=>{
   pool.results=null
   render()
   runPool()
+  const out=el('poolOut');if(out&&out.scrollIntoView)out.scrollIntoView({block:'center'})
  }
  function poolToggle(id){
   const cur=pool.selected?[...pool.selected]:feed.picks.map(p=>p.pick_id)
@@ -214,15 +253,13 @@ const Engine=(()=>{
   const maxC=Math.max(...counts),medBucket=Math.min(B-1,Math.floor((median-worst)/span*B))
   const hist='<div class="pool-hist" aria-hidden="true">'+counts.map((c,i)=>{const mid=worst+(i+.5)/B*span;return '<i class="'+(i===medBucket?'med':mid<0?'neg':'')+'" style="height:'+Math.max(2,c/maxC*100)+'%"></i>'}).join('')+'</div>'
   pool.lastRun={median,best,worst,pProfit,totalIn,people}
-  pool.results='<div class="tiles">'
-   +tile('Typical result',sd(median),median>0?'green':median<0?'red':'')
-   +tile('Profit chance',pct(pProfit),'green')
-   +tile('Best run',sd(best),'green')
-   +tile('Worst run',sd(worst),'red')+'</div>'
-   +kv('Money in · total staked',dollars(totalIn))
-   +kv('Money back · typical',dollars(totalIn+median))
+  pool.results='<div class="eng-bigstats">'
+   +bigStat('Typical result',sd(median),median>0?'green':median<0?'red':'','Best '+sd(best)+' · Worst '+sd(worst))
+   +bigStat('Profit chance',pct(pProfit),'green',num(pool.trials)+' trials')
+   +bigStat('Money in',dollars(totalIn),'','Typical back '+dollars(totalIn+median))
+   +'</div>'
    +hist
-   +grid(['Person','Put in','Units','Share','Typical result'],people.map(p=>[esc(p.name),dollars(p.amount),N(p.units,2),pct(p.share),'<span class="'+color(p.typical)+'">'+sd(p.typical)+'</span>']))
+   +'<div class="eng-shares">'+people.map(p=>'<span class="eng-share"><b>'+esc(p.name)+'</b><span class="'+color(p.typical)+'">'+sd(p.typical)+'</span><small>on '+dollars(p.amount)+' · '+pct(p.share,0)+'</small></span>').join('')+'</div>'
    +note('Shares follow contributions, so each person’s typical, best and worst scale with the pool’s. One unit is $100, the My bets convention. Simulation only — no bets are placed, and past simulation is not a promise.')
   const o=el('poolOut');if(o)o.innerHTML=pool.results
  }
@@ -235,8 +272,8 @@ const Engine=(()=>{
    +'<div class="eng-field"><span class="eng-flabel">Trials</span><select class="eng-select" onchange="Engine.poolTrials(this.value)">'+opts([[1000,'1,000'],[10000,'10,000'],[100000,'100,000'],[1000000,'1,000,000']],pool.trials)+'</select></div></div>'
    +poolSetRows()
    +'<div class="eng-people">'+pool.people.map((p,i)=>'<div class="eng-person"><input type="text" value="'+esc(p.name)+'" aria-label="Name" oninput="Engine.poolName('+i+',this.value)"><span class="eng-amt"><i>$</i><input type="number" min="0" step="10" value="'+p.amount+'" aria-label="Contribution" oninput="Engine.poolAmount('+i+',this.value)"></span><span class="mini" id="engShare'+i+'"></span></div>').join('')+'</div>'
-   +btn('Pick top bets for me','Engine.pickTop()','primary','bolt')
-   +btn('Run pool simulation','Engine.runPool()','primary','sim')
+   +'<div class="eng-cta">'+btn('Pick top bets for me','Engine.pickTop()','primary full eng-bigcta','bolt')+'</div>'
+   +btn('Run pool simulation','Engine.runPool()','','sim')
    +'<div id="poolOut">'+(pool.results||note('Runs the selected set at the pool size — stakes scale from the engine’s $1,000 lane stakes, and every pick settles on the model’s own probability. This is a bankroll what-if beside the fight simulator, not a replacement for it.'))+'</div></div>')
  }
 
@@ -257,11 +294,13 @@ const Engine=(()=>{
   const h=feed.bankroll.headline,picks=feed.picks
   const expNet=picks.reduce((a,p)=>a+p.stake*(p.model_prob*p.odds_decimal-1),0)
   let out=head
-  // Fork change — order: (a) hero Top bets, (b) Pool predictor directly
-  // under it, (c) the ledger detail (bankroll, simulation, settled,
-  // gate, training, movement, lanes). Nothing removed, only promoted.
-  out+=heroPanel()
+  // Fork change — order: (a) the landing hero (summary line, #1
+  // spotlight, ranked digest, passes in one line), (b) Pool predictor
+  // directly under it, (c) the ledger detail (full tickets, bankroll,
+  // simulation, settled, gate, training, movement, lanes).
+  out+=heroBlock()
   out+=poolPanel()
+  out+=ticketsPanel()
   out+='<div class="tiles">'+tile('Bankroll',dollars(h.total))+tile('Staked · '+picks.length+' live',dollars(h.staked))+tile('Free cash',dollars(h.free))+tile('Expected net',sd(expNet),expNet>0?'green':expNet<0?'red':'')+'</div>'
   out+=simPanel()
   out+=panel('Settled results',feed.settled.length?grid(['Lane','Selection','Result','Stake','P/L'],feed.settled.map(b=>[esc(b.lane),esc(b.selection),esc(cap(b.result)),dollars(b.stake),'<span class="'+color(b.profit)+'">'+sd(b.profit)+'</span>'])):note('No settled engine bets yet.'+(picks.length?' First up: '+esc(picks[0].selection)+' · '+esc(when(picks[0].starts_at,'full'))+'.':'')))

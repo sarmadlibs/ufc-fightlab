@@ -55,3 +55,71 @@
    token as the accent edge, nothing new introduced. */
 .eng-hero{border-color:var(--g)}
 .eng-hero-sub{margin:18px 0 8px}
+/* Landing hero (fork change): a real hero, not a data panel. His DK
+   navy idiom and tokens only — lime edge, violet odds, Barlow
+   Condensed (--title) display type, Inter body. Phone first: the
+   digest rows are single lines that cannot wrap or clip. */
+.eng-hero2{margin-bottom:18px;border:1px solid #31435f;border-radius:16px;padding:24px 22px 18px;
+ background:radial-gradient(120% 150% at 88% -10%,rgba(186,249,81,.13),rgba(186,249,81,0) 55%),linear-gradient(165deg,#182233,#0b1220 72%)}
+.eng-eyebrow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;
+ font:700 .92rem/1.2 var(--title);letter-spacing:.22em;text-transform:uppercase;color:var(--g)}
+.eng-hdate{color:var(--soft);letter-spacing:.08em;font-size:.82rem}
+.eng-summary{margin-top:12px;font-size:clamp(1.12rem,4.6vw,1.45rem);font-weight:620;line-height:1.3}
+.eng-summary .eng-dot{color:var(--soft);margin:0 9px;font-weight:400}
+.eng-spot{margin-top:18px;background:rgba(10,18,30,.72);border:1px solid #3b4c63;border-left:3px solid var(--g);
+ border-radius:14px;padding:17px 18px 15px}
+.eng-spot-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.eng-rank{font:700 .85rem/1 var(--title);letter-spacing:.18em;text-transform:uppercase;color:var(--soft)}
+.eng-badge{font-size:.74rem;font-weight:700;letter-spacing:.02em;padding:4px 10px;border-radius:999px;
+ border:1px solid var(--line);color:var(--soft);white-space:nowrap}
+.eng-badge-lock{background:#243127;border-color:#749951;color:var(--g)}
+.eng-badge-cap{background:#342b1f;border-color:#6b5322;color:#f5cf89}
+.eng-spot-names{margin-top:11px;display:grid;gap:2px}
+.eng-spot-names strong{font:800 clamp(2rem,8.5vw,2.75rem)/1.02 var(--title);text-transform:uppercase;letter-spacing:.012em}
+.eng-spot-names span{color:var(--soft);font-size:.93rem}
+.eng-spot-nums{display:flex;gap:clamp(20px,6vw,44px);margin-top:15px;flex-wrap:wrap}
+.eng-spot-nums small{display:block;color:var(--soft);font-size:.7rem;font-weight:650;letter-spacing:.14em;text-transform:uppercase;margin-bottom:3px}
+.eng-spot-nums b{font:800 1.65rem/1.1 var(--title)}
+.eng-spot-nums .eng-edge-big{color:var(--g);font-size:2rem}
+.eng-spot-nums .eng-odds-big{color:#d0bcff}
+.eng-spot-line{margin-top:13px;padding-top:11px;border-top:1px dashed #37465c;color:#c3cede;font-size:.92rem}
+.eng-digest{margin-top:8px}
+.eng-drow{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px dashed #26334a;font-size:.95rem}
+.eng-drow:last-child{border-bottom:none}
+.eng-drank{font:700 .95rem var(--title);color:var(--soft);width:24px;flex:none}
+.eng-dname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.eng-dodds{font:730 1.08rem var(--title);color:#d0bcff;width:52px;text-align:right;flex:none}
+.eng-dedge{color:var(--g);font-weight:700;width:64px;text-align:right;flex:none}
+.eng-dstake{color:var(--soft);width:52px;text-align:right;flex:none}
+.eng-passes{margin-top:13px;color:var(--soft);font-size:.88rem}
+.eng-passes b{color:var(--fg);font-weight:600}
+/* Pool predictor as the second hero block: one primary lime CTA,
+   results as three big numbers with per-person shares in one
+   compact row of chips. */
+.eng-cta{margin:14px 0 10px}
+.eng-bigcta{min-height:52px;font-size:1rem;border-radius:10px}
+.eng-bigstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 4px}
+.eng-bigstat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 14px;min-width:0}
+.eng-bigstat small{display:block;color:var(--soft);font-size:.7rem;font-weight:650;letter-spacing:.13em;text-transform:uppercase}
+.eng-bigstat strong{display:block;font:800 1.85rem/1.25 var(--title);white-space:nowrap}
+.eng-bigstat span{display:block;color:var(--soft);font-size:.79rem;margin-top:2px;line-height:1.35}
+.eng-shares{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.eng-share{display:inline-flex;align-items:baseline;gap:7px;background:var(--card);border:1px solid var(--line);
+ border-radius:999px;padding:7px 12px;font-size:.88rem}
+.eng-share span{font-weight:700}
+.eng-share small{color:var(--soft);font-size:.78rem}
+@media(max-width:560px){
+ .eng-hero2{padding:19px 15px 13px}
+ .eng-spot{padding:14px 14px 12px}
+ .eng-spot-nums{gap:18px}
+ .eng-spot-nums b{font-size:1.4rem}
+ .eng-spot-nums .eng-edge-big{font-size:1.7rem}
+ .eng-drow{gap:7px;font-size:.9rem}
+ .eng-dodds{width:46px}
+ .eng-dedge{width:58px}
+ .eng-dstake{width:46px}
+ .eng-bigstat{padding:11px 10px}
+ .eng-bigstat strong{font-size:1.42rem}
+ .eng-bigstat small{font-size:.62rem}
+ .eng-bigstat span{font-size:.72rem}
+}
