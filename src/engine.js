@@ -15,9 +15,10 @@
 // and stamps come from the feed, never from constants here.
 const Engine=(()=>{
  let feed=null,loading=false
- const pool={size:1000,trials:10000,results:null,lastRun:null,selected:null,
-  people:[{name:'Sarosh',amount:250},{name:'Zad',amount:250},
-          {name:'Ben',amount:250},{name:'Sarmad',amount:250}]}
+ const pool={size:200,mode:'ours',trials:10000,results:null,lastRun:null,selected:null,
+  people:[{name:'Sarosh',amount:50},{name:'Zad',amount:50},
+          {name:'Ben',amount:50},{name:'Sarmad',amount:50}]}
+ let carPos=0,autoTimer=null,carTimer=null
  const sd=v=>v==null?'—':(v>0?'+':'')+dollars(v)
  const cap=s=>s?s[0].toUpperCase()+s.slice(1):''
  const meta=(label,val,cl='')=>'<span><small>'+esc(label)+'</small><b class="'+cl+'">'+esc(val)+'</b></span>'
@@ -37,7 +38,7 @@ const Engine=(()=>{
   loading=false
   if(active==='engine')render()
  }
- function mount(){load();syncShares()}
+ function mount(){load();syncShares();heroMount()}
 
  // -- model panel verdict (feed panel block; absent on older feeds) --
  function panelNote(p){
@@ -52,40 +53,155 @@ const Engine=(()=>{
   return out
  }
 
- // -- hero: today's top bets as a landing hero (fork change: a real
- // hero, not a data panel — a one-line summary, one spotlight bet,
- // the rest as a ranked one-line digest; the full tickets live
- // further down the view in ticketsPanel) --
+ // -- hero: money first (fork change: one seamless flow — pick a
+ // mode and an amount, the top bets re-size to it as a swipe
+ // carousel, the simulation runs itself, and any priced fight or
+ // game can be searched and simulated; the full pool block below
+ // the hero stays for depth) --
  const epct=x=>x==null?'—':(x>0?'+':'')+N(x*100,1)+'%'
  function verdictBadge(p){
   const pan=p.panel;if(!pan||!pan.verdict)return ''
   const label={lock:'Panel · Lock',cap:'Panel · Cap',reject:'Panel · Reject',pass:'Panel · Pass'}[pan.verdict]||('Panel · '+cap(pan.verdict))
   return '<span class="eng-badge eng-badge-'+esc(pan.verdict)+'">'+esc(label)+'</span>'
  }
+ // Stakes at the current view: the engine's own ledger stakes in
+ // 'engine' mode, scaled to the group's pool in 'ours' mode — the
+ // same scaling runPool uses, so cards, digest and sim never disagree.
+ const viewScale=()=>pool.mode==='engine'?1:pool.size/1000
+ const scaledStake=p=>p.stake*viewScale()
+ const scaledWin=p=>scaledStake(p)*(p.odds_decimal-1)
+ // Best price across US books (feed best_price/best_book, added by
+ // the engine upgrade; absent on older feeds — render nothing then).
+ // One quiet line, never louder than the edge. best_price may arrive
+ // as American odds or decimal; normalize to American for display.
+ function bestLine(p){
+  const raw=+p.best_price
+  if(!isFinite(raw)||!p.best_book)return ''
+  const bp=Math.abs(raw)>=100?Math.round(raw):raw>=2?Math.round((raw-1)*100):raw>1?-Math.round(100/(raw-1)):null
+  if(bp==null||bp===p.odds_american)return ''
+  return '<div class="eng-bestline">DK '+am(p.odds_american)+' · Best <b>'+am(bp)+'</b> ('+esc(p.best_book)+')</div>'
+ }
+ function carCard(p,i){
+  return '<article class="eng-ccard'+(i===0?' eng-ccard-top':'')+'">'
+   +'<div class="eng-spot-top"><span class="eng-rank">#'+(i+1)+(i===0?' · Top bet':'')+'</span>'+verdictBadge(p)+'</div>'
+   +'<div class="eng-spot-names"><strong>'+esc(p.selection)+'</strong><span>vs '+esc(p.opponent||'')+' · '+esc(p.lane_label||cap(p.lane||''))+'</span></div>'
+   +'<div class="eng-spot-nums">'
+   +'<div><small>Odds</small><b class="eng-odds-big">'+am(p.odds_american)+'</b></div>'
+   +'<div><small>Edge</small><b class="eng-edge-big">'+epct(p.edge)+'</b></div>'
+   +'<div><small>Stake</small><b>'+dollars(scaledStake(p))+'</b></div>'
+   +'</div>'
+   +'<div class="eng-spot-line">Model '+pct(p.model_prob)+' vs market '+pct(p.market_prob)+' · Win net <b class="green">'+dollars(scaledWin(p))+'</b></div>'
+   +bestLine(p)
+   +'</article>'
+ }
+ function stripHTML(){
+  const r=pool.results?pool.lastRun:null,eng=pool.mode==='engine'
+  const head='<div class="eng-strip-head"><span>'+(eng?'Engine suggests':'Your <b>'+dollars(pool.size)+'</b> pool')+' · '+num(selPicks().length)+' picks</span><span class="eng-strip-auto">'+(r?'Auto-simulated · '+num(pool.trials)+' trials':'Simulating…')+'</span></div>'
+  if(!r)return head+'<div class="eng-bigstats eng-strip-stats">'+bigStat('Typical result','…')+bigStat('Profit chance','…')+bigStat('Money in','…')+'</div>'
+  return head+'<div class="eng-bigstats eng-strip-stats">'
+   +bigStat('Typical result',sd(r.median),r.median>0?'green':r.median<0?'red':'','Best '+sd(r.best)+' · Worst '+sd(r.worst))
+   +bigStat('Profit chance',pct(r.pProfit),'green',num(pool.trials)+' trials')
+   +bigStat('Money in',dollars(r.totalIn),'','Typical back '+dollars(r.totalIn+r.median))
+   +'</div>'
+   +'<div class="eng-shares">'+r.people.map(p=>'<span class="eng-share"><b>'+esc(p.name)+'</b><span class="'+color(p.typical)+'">'+sd(p.typical)+'</span><small>on '+dollars(p.amount)+' · '+pct(p.share,0)+'</small></span>').join('')+'</div>'
+ }
+ function updateStrip(){const s=el('engHeroStats');if(s)s.innerHTML=stripHTML()}
+ function scheduleAuto(){
+  if(autoTimer)clearTimeout(autoTimer)
+  autoTimer=setTimeout(()=>{autoTimer=null;if(feed&&feed.picks.length&&selPicks().length)runPool()},300)
+ }
+ function carStep(){const c=el('engCar');if(!c||!c.firstElementChild)return 0;return c.firstElementChild.getBoundingClientRect().width+12}
+ function carIndex(){const c=el('engCar');if(!c)return 0;const w=carStep();return w?Math.max(0,Math.round(c.scrollLeft/w)):0}
+ function carGo(i){const c=el('engCar');if(c)c.scrollTo({left:i*carStep(),behavior:'smooth'})}
+ function carMove(d){carGo(carIndex()+d)}
+ function carDots(){const d=el('engDots');if(!d||!d.children)return;const i=carIndex();for(let j=0;j<d.children.length;j++)d.children[j].classList.toggle('on',j===i)}
+ function heroMount(){
+  const c=el('engCar')
+  if(c){const w=carStep();if(w)c.scrollLeft=carPos*w;carDots()
+   c.addEventListener('scroll',()=>{carPos=carIndex();if(carTimer)clearTimeout(carTimer);carTimer=setTimeout(carDots,60)},{passive:true})}
+  scheduleAuto()
+ }
  function heroBlock(){
   const ranked=rankedPicks()
   if(!ranked.length)return panel('Top bets',note('No open engine picks right now.'))
-  const top=ranked[0],s=feed.simulation
+  const top=ranked[0],s=feed.simulation,eng=pool.mode==='engine'
   const summary='<div class="eng-summary"><b>'+num(ranked.length)+' picks</b><span class="eng-dot">·</span>Top edge <b class="green">'+epct(top.edge)+'</b>'
    +(s?'<span class="eng-dot">·</span><b>'+pct(s.p_profit,0)+'</b> profit chance':'')+'</div>'
-  const spot='<article class="eng-spot">'
-   +'<div class="eng-spot-top"><span class="eng-rank">#1 · Top bet</span>'+verdictBadge(top)+'</div>'
-   +'<div class="eng-spot-names"><strong>'+esc(top.selection)+'</strong><span>vs '+esc(top.opponent||'')+' · '+esc(top.lane_label||cap(top.lane||''))+'</span></div>'
-   +'<div class="eng-spot-nums">'
-   +'<div><small>Odds</small><b class="eng-odds-big">'+am(top.odds_american)+'</b></div>'
-   +'<div><small>Edge</small><b class="eng-edge-big">'+epct(top.edge)+'</b></div>'
-   +'<div><small>Stake</small><b>'+dollars(top.stake)+'</b></div>'
-   +'</div>'
-   +'<div class="eng-spot-line">Model '+pct(top.model_prob)+' vs market '+pct(top.market_prob)+' · Win net <b class="green">'+dollars(top.win_net)+'</b></div>'
-   +'</article>'
-  const rows=ranked.slice(1).map((p,i)=>'<div class="eng-drow"><span class="eng-drank">'+(i+2)+'</span><span class="eng-dname">'+esc(p.selection)+'</span><span class="eng-dodds">'+am(p.odds_american)+'</span><span class="eng-dedge">'+epct(p.edge)+'</span><span class="eng-dstake">'+dollars(p.stake)+'</span></div>').join('')
+  const tabs='<div class="eng-tabs">'
+   +'<button type="button" class="eng-tab'+(eng?'':' on')+'" onclick="Engine.poolMode(\'ours\')">Your pool</button>'
+   +'<button type="button" class="eng-tab'+(eng?' on':'')+'" onclick="Engine.poolMode(\'engine\')">Engine suggests</button></div>'
+  const money=eng
+   ?'<div class="eng-engnote">The engine’s own stakes, sized on its $1,000 lane bankrolls — <b>'+dollars(ranked.reduce((a,p)=>a+p.stake,0))+'</b> across '+num(ranked.length)+' picks.</div>'
+   :'<div class="eng-field eng-poolfield eng-herofield"><span class="eng-flabel">Each person puts in</span><div class="eng-ctlrow">'
+    +[20,40,50,80,100].map(n=>'<button type="button" class="eng-preset" aria-pressed="'+(pool.size===n*4)+'" onclick="Engine.poolEach('+n+')">$'+n+' each</button>').join('')
+    +'<span class="eng-amt"><i>$</i><input type="number" min="0" step="50" value="'+pool.size+'" aria-label="Total pool amount" onchange="Engine.poolCustom(this.value)"></span></div>'
+    +'<span class="eng-pooltotal">Pool total <b>'+dollars(pool.size)+'</b> · split equally — change anyone’s share in the pool block below</span></div>'
+  const strip='<div class="eng-strip" id="engHeroStats">'+stripHTML()+'</div>'
+  const carPicks=ranked.slice(0,12)
+  const car='<div class="eng-carwrap"><div class="eng-car" id="engCar">'+carPicks.map(carCard).join('')+'</div>'
+   +'<div class="eng-carnav"><button type="button" class="eng-carbtn" aria-label="Previous bet" onclick="Engine.carMove(-1)">‹</button>'
+   +'<span class="eng-dots" id="engDots">'+carPicks.map((p,i)=>'<button type="button" class="eng-dotb'+(i===0?' on':'')+'" aria-label="Go to bet '+(i+1)+'" onclick="Engine.carGo('+i+')"></button>').join('')+'</span>'
+   +'<button type="button" class="eng-carbtn" aria-label="Next bet" onclick="Engine.carMove(1)">›</button></div></div>'
+  const rows=ranked.map((p,i)=>'<div class="eng-drow"><span class="eng-drank">'+(i+1)+'</span><span class="eng-dname">'+esc(p.selection)+'</span><span class="eng-dodds">'+am(p.odds_american)+'</span><span class="eng-dedge">'+epct(p.edge)+'</span><span class="eng-dstake">'+dollars(scaledStake(p))+'</span></div>').join('')
+  const all='<details class="eng-allpicks"><summary>All '+num(ranked.length)+' picks</summary><div class="eng-digest">'+rows+'</div></details>'
+  const search='<div class="eng-search"><span class="eng-flabel">Search a fight or game</span>'
+   +'<input type="text" class="eng-searchin" placeholder="Try a name — Morales, Lakers, Brady…" aria-label="Search a fight or game" oninput="Engine.searchQ(this.value)">'
+   +'<div id="engSearchOut"></div><div id="engSimCard"></div></div>'
   const passLine=feed.passes.length?'<div class="eng-passes">Waiting on price: '+feed.passes.map(p=>'<b>'+esc(String(p.selection).split(' ').slice(-1)[0])+' '+am(p.target_american)+'</b>').join(' · ')+'</div>':''
   return '<section class="eng-hero2">'
    +'<div class="eng-eyebrow"><span>Today’s top bets</span><span class="eng-hdate">'+esc(when(feed.generated_at,'full'))+'</span></div>'
-   +summary+spot
-   +(rows?'<div class="eng-digest">'+rows+'</div>':'')
-   +passLine
+   +summary+tabs+money+strip+car+all+search+passLine
    +'</section>'
+ }
+ // -- search the priced universe: the engine's picks and its
+ // target-price passes — everything the feed honestly prices.
+ // Unpriced events are never invented; his Theoretical fights
+ // simulator covers hypothetical matchups. --
+ function searchIndex(){
+  if(!feed)return []
+  const picks=feed.picks.map(p=>({kind:'pick',id:p.pick_id,label:p.selection+' vs '+(p.opponent||''),sub:(p.lane_label||cap(p.lane||''))+' · '+am(p.odds_american)+' · Edge '+epct(p.edge),p}))
+  const passes=feed.passes.map(p=>({kind:'pass',id:p.event_id,label:p.selection+' vs '+(p.opponent||''),sub:'Engine pass · target '+am(p.target_american)+' · Edge '+epct(p.edge),p}))
+  return [...picks,...passes]
+ }
+ function searchQ(v){
+  const out=el('engSearchOut');if(!out)return
+  const q=String(v||'').trim().toLowerCase()
+  if(q.length<2){out.innerHTML='';return}
+  const hits=searchIndex().filter(e=>(e.p.selection+' '+(e.p.opponent||'')+' '+(e.p.event||'')).toLowerCase().includes(q)).slice(0,6)
+  out.innerHTML=hits.length?'<div class="eng-sres">'+hits.map(e=>'<button type="button" class="eng-srow" onclick="Engine.simCard(\''+e.kind+'\',\''+e.id+'\')"><span><b>'+esc(e.label)+'</b><small>'+esc(e.sub)+'</small></span><span class="eng-sgo">Simulate</span></button>').join('')+'</div>'
+   :note('Nothing priced matches that — search covers the engine’s current picks and its target-price passes only.')
+ }
+ function simCard(kind,id){
+  const e=searchIndex().find(x=>x.kind===kind&&String(x.id)===String(id));if(!e)return
+  const p=e.p,box=el('engSimCard');if(!box)return
+  const isPick=kind==='pick',inSel=isPick&&(!pool.selected||pool.selected.includes(p.pick_id))
+  box.innerHTML='<article class="eng-ccard eng-simcard">'
+   +'<div class="eng-spot-top"><span class="eng-rank">'+(isPick?'Engine pick':'Engine pass')+'</span>'+(isPick?verdictBadge(p):'')+'</div>'
+   +'<div class="eng-spot-names"><strong>'+esc(p.selection)+'</strong><span>vs '+esc(p.opponent||'')+' · '+esc(p.lane_label||p.sport||cap(p.lane||''))+'</span></div>'
+   +'<div class="eng-spot-nums">'
+   +'<div><small>Odds</small><b class="eng-odds-big">'+am(p.odds_american)+'</b></div>'
+   +'<div><small>Edge</small><b class="eng-edge-big">'+epct(p.edge)+'</b></div>'
+   +(isPick?'<div><small>Win net</small><b>'+dollars(scaledWin(p))+'</b></div>':'<div><small>Target</small><b>'+am(p.target_american)+'</b></div>')
+   +'</div>'
+   +'<div class="eng-simrows">'
+   +kv('Model vs market',pct(p.model_prob)+' vs '+pct(p.market_prob))
+   +kv('Engine suggests',isPick?dollars(p.stake):'—')
+   +kv(pool.mode==='engine'?'At the engine’s stakes':'At your '+dollars(pool.size)+' pool',isPick?dollars(scaledStake(p)):'—')
+   +'</div>'
+   +(isPick?bestLine(p):'')
+   +(isPick
+     ?(inSel?'<div class="dk-note">Already in your simulation.</div>':'<div class="eng-cta">'+btn('Add to my simulation','Engine.addToSim('+p.pick_id+')','primary full','bolt')+'</div>')
+     :'<p class="eng-passnote">'+esc(p.reason)+'. The engine bets this only at '+am(p.target_american)+' or better, so it stays out of the simulation at today’s price.</p>')
+   +'</article>'
+  if(box.scrollIntoView)box.scrollIntoView({block:'nearest'})
+ }
+ function addToSim(id){
+  const cur=pool.selected?[...pool.selected]:feed.picks.map(p=>p.pick_id)
+  if(!cur.includes(id))cur.push(id)
+  pool.selected=cur;pool.results=null
+  render()
+  const p=feed.picks.find(x=>x.pick_id===id)
+  if(p)notify(p.selection+' added — simulation updated.')
  }
 
  // -- tickets (his DK anatomy, fed by the ledger) --------------------
@@ -187,9 +303,11 @@ const Engine=(()=>{
  // -- pool mode (bankroll-level what-if; the fight sim is untouched) --
  function poolSize(n){pool.size=+n||0;pool.people.forEach(p=>p.amount=Math.round(pool.size/4*100)/100);pool.results=null;render()}
  function poolCustom(v){poolSize(+v||0)}
- function poolTrials(v){pool.trials=+v||10000;pool.results=null;const o=el('poolOut');if(o)o.innerHTML=note('Settings changed — run the simulation again.')}
+ function poolEach(n){poolSize(n*4)}
+ function poolMode(m){if(pool.mode===m)return;pool.mode=m;pool.results=null;render()}
+ function poolTrials(v){pool.trials=+v||10000;pool.results=null;scheduleAuto()}
  function poolName(i,v){pool.people[i].name=v}
- function poolAmount(i,v){pool.people[i].amount=+v||0;pool.results=null;syncShares();const o=el('poolOut');if(o&&pool.lastRun)o.innerHTML=note('Amounts changed — run the simulation again.')}
+ function poolAmount(i,v){pool.people[i].amount=+v||0;pool.results=null;syncShares();scheduleAuto()}
  function syncShares(){
   const total=pool.people.reduce((a,p)=>a+(+p.amount||0),0)
   pool.people.forEach((p,i)=>{const s=el('engShare'+i);if(s)s.textContent=(total>0?((+p.amount||0)/total*100).toFixed(1):'0.0')+'% · '+((+p.amount||0)/100).toFixed(2).replace(/\.?0+$/,'')+' units'})
@@ -219,15 +337,13 @@ const Engine=(()=>{
   const i=cur.indexOf(id)
   if(i>=0)cur.splice(i,1);else cur.push(id)
   pool.selected=cur;pool.results=null
-  const had=pool.lastRun;pool.lastRun=null
   render()
-  if(had){const o=el('poolOut');if(o)o.innerHTML=note('Selection changed — run the simulation again.')}
  }
  function poolSetRows(){
   if(!feed||!feed.picks.length)return ''
   const rows=rankedPicks().map(p=>{
    const on=!pool.selected||pool.selected.includes(p.pick_id)
-   return '<div class="dk-leg eng-pickrow'+(on?'':' eng-off')+'"><span class="avatar"><span>'+esc(initials(p.selection))+'</span></span><div><b>'+esc(p.selection)+'</b><small>Moneyline · vs '+esc(p.opponent||'')+' · Edge '+pp(p.edge)+' · '+esc(cap(p.segment||''))+'</small></div><div class="eng-odds"><strong>'+am(p.odds_american)+'</strong><span class="mini">'+dollars(p.stake*(pool.size/1000))+'</span></div><button type="button" class="btn tiny '+(on?'subtle':'primary')+'" onclick="Engine.poolToggle('+p.pick_id+')">'+(on?'Unpick':'Include')+'</button></div>'
+   return '<div class="dk-leg eng-pickrow'+(on?'':' eng-off')+'"><span class="avatar"><span>'+esc(initials(p.selection))+'</span></span><div><b>'+esc(p.selection)+'</b><small>Moneyline · vs '+esc(p.opponent||'')+' · Edge '+pp(p.edge)+' · '+esc(cap(p.segment||''))+'</small></div><div class="eng-odds"><strong>'+am(p.odds_american)+'</strong><span class="mini">'+dollars(scaledStake(p))+'</span></div><button type="button" class="btn tiny '+(on?'subtle':'primary')+'" onclick="Engine.poolToggle('+p.pick_id+')">'+(on?'Unpick':'Include')+'</button></div>'
   }).join('')
   return '<div class="eng-set"><div class="eyebrow">The set · ranked by edge</div>'+rows+'</div>'
  }
@@ -235,7 +351,7 @@ const Engine=(()=>{
   if(!feed||!feed.picks.length){notify('No engine picks to simulate yet.');return}
   const picks=selPicks()
   if(!picks.length){notify('No picks selected — include at least one ticket, or tap Pick top bets for me.');return}
-  const scale=pool.size/1000
+  const scale=viewScale()
   const legs=picks.map(p=>({prob:p.model_prob,stake:p.stake*scale,win:p.stake*scale*(p.odds_decimal-1)}))
   const totalIn=legs.reduce((a,l)=>a+l.stake,0)
   let state=987654321
@@ -262,13 +378,14 @@ const Engine=(()=>{
    +'<div class="eng-shares">'+people.map(p=>'<span class="eng-share"><b>'+esc(p.name)+'</b><span class="'+color(p.typical)+'">'+sd(p.typical)+'</span><small>on '+dollars(p.amount)+' · '+pct(p.share,0)+'</small></span>').join('')+'</div>'
    +note('Shares follow contributions, so each person’s typical, best and worst scale with the pool’s. One unit is $100, the My bets convention. Simulation only — no bets are placed, and past simulation is not a promise.')
   const o=el('poolOut');if(o)o.innerHTML=pool.results
+  updateStrip()
  }
  function poolPanel(){
   return panel('Pool predictor'+info('pool','pool predictor'),
    '<div class="eng-pool"><div class="eng-controls">'
-   +'<div class="eng-field eng-poolfield"><span class="eng-flabel">Pool size</span><div class="eng-ctlrow">'
-   +[1000,5000,10000].map(n=>'<button type="button" class="eng-preset" aria-pressed="'+(pool.size===n)+'" onclick="Engine.poolSize('+n+')">$'+num(n)+'</button>').join('')
-   +'<span class="eng-amt"><i>$</i><input type="number" min="0" step="50" value="'+pool.size+'" aria-label="Custom pool amount" onchange="Engine.poolCustom(this.value)"></span></div></div>'
+   +'<div class="eng-field eng-poolfield"><span class="eng-flabel">Each person puts in</span><div class="eng-ctlrow">'
+   +[20,40,50,80,100].map(n=>'<button type="button" class="eng-preset" aria-pressed="'+(pool.size===n*4)+'" onclick="Engine.poolEach('+n+')">$'+n+' each</button>').join('')
+   +'<span class="eng-amt"><i>$</i><input type="number" min="0" step="50" value="'+pool.size+'" aria-label="Total pool amount" onchange="Engine.poolCustom(this.value)"></span></div></div>'
    +'<div class="eng-field"><span class="eng-flabel">Trials</span><select class="eng-select" onchange="Engine.poolTrials(this.value)">'+opts([[1000,'1,000'],[10000,'10,000'],[100000,'100,000'],[1000000,'1,000,000']],pool.trials)+'</select></div></div>'
    +poolSetRows()
    +'<div class="eng-people">'+pool.people.map((p,i)=>'<div class="eng-person"><input type="text" value="'+esc(p.name)+'" aria-label="Name" oninput="Engine.poolName('+i+',this.value)"><span class="eng-amt"><i>$</i><input type="number" min="0" step="10" value="'+p.amount+'" aria-label="Contribution" oninput="Engine.poolAmount('+i+',this.value)"></span><span class="mini" id="engShare'+i+'"></span></div>').join('')+'</div>'
@@ -310,7 +427,7 @@ const Engine=(()=>{
   out+=lanesPanel()
   return out
  }
- return {view,mount,load,runPool,pickTop,poolToggle,poolSize,poolCustom,poolTrials,poolName,poolAmount,explain,
+ return {view,mount,load,runPool,pickTop,poolToggle,poolSize,poolCustom,poolEach,poolMode,poolTrials,poolName,poolAmount,explain,carMove,carGo,searchQ,simCard,addToSim,
          get feed(){return feed},get pool(){return pool},get lastRun(){return pool.lastRun}}
 })()
 

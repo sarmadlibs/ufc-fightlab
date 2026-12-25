@@ -108,6 +108,63 @@
  border-radius:999px;padding:7px 12px;font-size:.88rem}
 .eng-share span{font-weight:700}
 .eng-share small{color:var(--soft);font-size:.78rem}
+/* Money-first hero flow (fork change): mode tabs, the auto-sim
+   results strip, the top-bets swipe carousel, the collapsed
+   all-picks expander and search & simulate — his DK values
+   throughout (navy surfaces, #3b4c63/#435771 borders, lime accent,
+   violet odds, Barlow Condensed display type). */
+.eng-tabs{display:inline-flex;gap:4px;margin-top:16px;padding:4px;border:1px solid #3b4c63;border-radius:12px;background:rgba(10,18,30,.72)}
+.eng-tab{min-height:42px;padding:8px 18px;border:none;border-radius:9px;background:none;color:#b8c5d8;
+ font:700 .95rem/1.2 var(--title);letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+.eng-tab:hover{color:var(--fg)}
+.eng-tab.on{background:linear-gradient(118deg,#303f24,#243127);color:var(--g)}
+.eng-engnote{margin-top:14px;color:#c3cede;font-size:.95rem;line-height:1.45}
+.eng-engnote b{color:var(--g)}
+.eng-herofield{margin-top:14px}
+.eng-pooltotal{color:var(--soft);font-size:.86rem}
+.eng-pooltotal b{color:var(--fg)}
+.eng-strip{margin-top:16px}
+.eng-strip-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px 14px;flex-wrap:wrap;
+ color:var(--soft);font-size:.88rem;margin-bottom:8px}
+.eng-strip-head b{color:var(--fg)}
+.eng-strip-auto{letter-spacing:.03em;white-space:nowrap}
+.eng-strip-stats{margin:0}
+.eng-carwrap{margin-top:16px}
+.eng-car{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;
+ scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.eng-car::-webkit-scrollbar{display:none}
+.eng-ccard{flex:0 0 85%;scroll-snap-align:start;background:rgba(10,18,30,.72);border:1px solid #3b4c63;
+ border-radius:14px;padding:17px 18px 15px;min-width:0}
+.eng-ccard-top{border-left:3px solid var(--g)}
+@media(min-width:700px){.eng-ccard{flex-basis:47%}}
+@media(min-width:1100px){.eng-ccard{flex-basis:31.8%}}
+.eng-carnav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px}
+.eng-carbtn{flex:none;width:38px;height:38px;border-radius:999px;border:1px solid #3b4c63;background:#202c3e;
+ color:#e1eaf6;font-size:1.3rem;line-height:1;cursor:pointer}
+.eng-carbtn:hover{border-color:#749951;color:var(--g)}
+.eng-dots{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.eng-dotb{width:8px;height:8px;border-radius:999px;border:none;padding:0;background:#3b4c63;cursor:pointer}
+.eng-dotb.on{background:var(--g)}
+.eng-allpicks{margin-top:12px}
+.eng-allpicks summary{cursor:pointer;color:var(--soft);font-weight:650;font-size:.92rem;padding:7px 0;list-style:none}
+.eng-allpicks summary::-webkit-details-marker{display:none}
+.eng-allpicks summary:hover{color:var(--g)}
+.eng-search{margin-top:16px;display:grid;gap:7px}
+.eng-searchin{width:100%;min-height:45px;border:1px solid #435771;border-radius:10px;background-color:#0a121e;
+ color:var(--fg);font-size:1rem;padding:9px 12px}
+.eng-searchin:focus{outline:none;border-color:#749951}
+.eng-sres{display:grid}
+.eng-srow{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;
+ background:none;border:none;border-bottom:1px dashed #26334a;padding:10px 2px;cursor:pointer;color:var(--fg)}
+.eng-srow b{display:block;font-size:.98rem;font-weight:650}
+.eng-srow small{display:block;color:var(--soft);font-size:.82rem;margin-top:2px}
+.eng-srow:hover b{color:var(--g)}
+.eng-sgo{flex:none;color:var(--g);font:700 .78rem var(--title);letter-spacing:.12em;text-transform:uppercase}
+.eng-simcard{width:100%;margin-top:6px}
+.eng-bestline{margin-top:9px;color:var(--soft);font-size:.84rem}
+.eng-bestline b{color:#d0bcff;font-weight:650}
+.eng-simrows{margin-top:12px}
+.eng-passnote{margin:12px 0 2px;color:#c3cede;font-size:.92rem;line-height:1.45}
 @media(max-width:560px){
  .eng-hero2{padding:19px 15px 13px}
  .eng-spot{padding:14px 14px 12px}
