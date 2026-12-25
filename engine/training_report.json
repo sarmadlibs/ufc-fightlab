@@ -1,0 +1,172 @@
+{
+  "generated_at": "2026-12-25T00:08:33.587454+00:00",
+  "mode": "historical-training",
+  "model_version": "fightlab-weights-2026-12-12",
+  "period": {
+    "from": "2024-01-13",
+    "to": "2026-12-12",
+    "train_start_cutoff": "2024-01-01"
+  },
+  "coverage": {
+    "priced_fights_in_period": 1231,
+    "excluded_pre_period": 0,
+    "draftkings_priced": 79,
+    "bestfightodds_priced": 1152,
+    "odds_type": "recorded opening odds (weights.json cases)",
+    "closing_prices_available": false
+  },
+  "probability_quality": {
+    "priced_fights": 1231,
+    "model_brier": 0.2167,
+    "market_brier": 0.2121,
+    "model_calibration_error": 0.0429,
+    "market_calibration_error": 0.0184
+  },
+  "bets": {
+    "locked": 940,
+    "wins": 417,
+    "skipped_no_edge": 288,
+    "skipped_kelly_zero": 3,
+    "profit": 45.11,
+    "roi": 0.0029,
+    "brier": 0.2173,
+    "calibration_error": 0.103,
+    "max_drawdown": 0.5416,
+    "final_bankroll": 1045.11,
+    "clv": null
+  },
+  "segments": {
+    "favorite": {
+      "n": 232,
+      "cal_error": 0.0574,
+      "roi": 0.1893,
+      "brier": 0.1955,
+      "market_brier": 0.2131,
+      "profit": 712.92,
+      "clv": null
+    },
+    "underdog": {
+      "n": 708,
+      "cal_error": 0.1297,
+      "roi": -0.0564,
+      "brier": 0.2244,
+      "market_brier": 0.211,
+      "profit": -667.81,
+      "clv": null
+    }
+  },
+  "recalibration": {
+    "status": "fitted",
+    "fit_n": 465,
+    "cutoff": "2025-06-21T23:59:59Z",
+    "a": 1.7948,
+    "b": -0.5115,
+    "eval_n": 470,
+    "brier_before": 0.2201,
+    "brier_after": 0.2118
+  },
+  "learning_curve": [
+    {
+      "after_bets": 50,
+      "brier": 0.223,
+      "calibration_error": 0.09412178996832755
+    },
+    {
+      "after_bets": 100,
+      "brier": 0.2152,
+      "calibration_error": 0.12738875676769276
+    },
+    {
+      "after_bets": 150,
+      "brier": 0.2165,
+      "calibration_error": 0.13646176048491263
+    },
+    {
+      "after_bets": 200,
+      "brier": 0.2157,
+      "calibration_error": 0.1189166721573092
+    },
+    {
+      "after_bets": 250,
+      "brier": 0.2118,
+      "calibration_error": 0.10732770874910941
+    },
+    {
+      "after_bets": 300,
+      "brier": 0.2097,
+      "calibration_error": 0.13278800366120466
+    },
+    {
+      "after_bets": 350,
+      "brier": 0.212,
+      "calibration_error": 0.1217396220200538
+    },
+    {
+      "after_bets": 400,
+      "brier": 0.2146,
+      "calibration_error": 0.11162878046135809
+    },
+    {
+      "after_bets": 450,
+      "brier": 0.2134,
+      "calibration_error": 0.12140059153621081
+    },
+    {
+      "after_bets": 500,
+      "brier": 0.2153,
+      "calibration_error": 0.11859075322390193
+    },
+    {
+      "after_bets": 550,
+      "brier": 0.2144,
+      "calibration_error": 0.117741382855242
+    },
+    {
+      "after_bets": 600,
+      "brier": 0.2148,
+      "calibration_error": 0.1216838388084392
+    },
+    {
+      "after_bets": 650,
+      "brier": 0.2132,
+      "calibration_error": 0.11948523965424193
+    },
+    {
+      "after_bets": 700,
+      "brier": 0.2133,
+      "calibration_error": 0.1168235079739704
+    },
+    {
+      "after_bets": 750,
+      "brier": 0.2163,
+      "calibration_error": 0.11327031422075208
+    },
+    {
+      "after_bets": 800,
+      "brier": 0.2158,
+      "calibration_error": 0.11173385190716317
+    },
+    {
+      "after_bets": 850,
+      "brier": 0.2164,
+      "calibration_error": 0.10941858130671943
+    },
+    {
+      "after_bets": 900,
+      "brier": 0.2178,
+      "calibration_error": 0.10280006685228832
+    },
+    {
+      "after_bets": 940,
+      "brier": 0.2173,
+      "calibration_error": 0.1029872429129076
+    }
+  ],
+  "dump": {
+    "cases_total": 1231,
+    "priced": 1231,
+    "unpriced": 0,
+    "history_file": "/home/hatch/workspace/sports-paper-trading-engine/engine/data/history_merged.json",
+    "history_fights": 9050
+  }
+}

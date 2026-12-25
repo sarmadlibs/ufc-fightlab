@@ -28,6 +28,7 @@ from groq import (CROSSCHECK_MODEL, REASONING_MODEL, RESEARCH_MODEL,
 from maintenance import make_backup, rotate_file, run_recalibration
 from scoring import compute_metrics
 from simulator import monte_carlo
+from training import run_training
 
 
 class MoneyMathTests(unittest.TestCase):
@@ -718,6 +719,168 @@ class RetrainSmokeTests(unittest.TestCase):
             self.assertEqual(reg["challenger"]["status"], "shadow")
             self.assertIsNotNone(reg["champion"])  # seeded, not replaced
         self.assertEqual(weights_path.read_bytes(), before)
+
+
+def _train_row(rid, date, a, b, model_p, odds_a, odds_b, winner_side,
+               dk=False):
+    return {"id": rid, "date": date, "event": "Test Event", "a": a,
+            "b": b, "rounds": 3, "div": "Lightweight",
+            "winner_side": winner_side,
+            "winner": a if winner_side == "a" else b,
+            "model_p": model_p, "odds_a": odds_a, "odds_b": odds_b,
+            "dk": dk}
+
+
+class TrainingTests(unittest.TestCase):
+    """training.py: isolation from production, segment-stat shape."""
+
+    def _rows(self):
+        # 3 favourite bets (model 0.75 vs de-vigged ~0.58 at -150/+130),
+        # 3 underdog bets (model 0.45 on the +170 side vs ~0.36 market),
+        # 1 no-edge row (model == de-vigged market), 1 pre-period row
+        # with a huge fake edge that must be excluded, never bet on.
+        rows = []
+        for i in range(3):
+            rows.append(_train_row(
+                f"fav{i}", f"2024-0{i + 1}-15", f"Fav A{i}", f"Fav B{i}",
+                0.75, -150, 130, "a"))
+            rows.append(_train_row(
+                f"dog{i}", f"2024-0{i + 1}-20", f"Dog A{i}", f"Dog B{i}",
+                0.55, -200, 170, "b"))
+        rows.append(_train_row(
+            "noedge", "2024-07-01", "Even A", "Even B",
+            0.5797, -150, 130, "a"))
+        rows.append(_train_row(
+            "preperiod", "2023-06-01", "Old A", "Old B",
+            0.95, -150, 130, "a"))
+        return rows
+
+    def test_training_isolated_from_production_and_refuses_engine_db(self):
+        with tempfile.TemporaryDirectory() as td:
+            prod = Path(td) / "prod.db"
+            led = Ledger(prod)
+            self.assertEqual(led.all_picks(), [])
+            led.close()
+            train_db = Path(td) / "training.db"
+            report = run_training(self._rows(), train_db,
+                                  log=lambda *a: None)
+            # Training rows landed in the training ledger only.
+            led = Ledger(train_db)
+            picks = led.all_picks()
+            self.assertEqual(len(picks), 6)
+            self.assertTrue(all(p["bet_status"] == "settled"
+                                for p in picks))
+            self.assertTrue(all(p["segment"] in ("favorite", "underdog")
+                                for p in picks))
+            self.assertTrue(all(p["confidence"] is not None
+                                for p in picks))
+            led.close()
+            led = Ledger(prod)
+            self.assertEqual(led.all_picks(), [])
+            led.close()
+            # The production filename itself is refused outright.
+            with self.assertRaises(ValueError):
+                run_training(self._rows(), Path(td) / "engine.db",
+                             log=lambda *a: None)
+            self.assertFalse((Path(td) / "engine.db").exists())
+            # Pre-period row was counted as excluded, never bet on.
+            self.assertEqual(report["coverage"]["excluded_pre_period"], 1)
+            self.assertEqual(report["bets"]["locked"], 6)
+            self.assertEqual(report["bets"]["skipped_no_edge"], 1)
+            # No closing prices in the record: CLV is null, not zero.
+            self.assertIsNone(report["bets"]["clv"])
+
+    def test_segment_stats_shape_matches_confidence_inputs(self):
+        with tempfile.TemporaryDirectory() as td:
+            report = run_training(self._rows(), Path(td) / "training.db",
+                                  log=lambda *a: None)
+            segs = report["segments"]
+            self.assertEqual(set(segs), {"favorite", "underdog"})
+            for name, s in segs.items():
+                self.assertIsInstance(s["n"], int)
+                self.assertTrue(s["cal_error"] is None or
+                                isinstance(s["cal_error"], float))
+                # Feed the stats straight into confidence.py, the way
+                # runner._segment_history's output is consumed.
+                out = confidence_score(
+                    calibrated_prob=0.62, edge=0.08,
+                    segment_cal_error=s["cal_error"], segment_n=s["n"],
+                    lane_recent_clv=None, data_completeness=1.0,
+                    freshness_minutes=0.0)
+                self.assertIn("score", out)
+                # Synthetic segments have n=3 < 30, so the hard cap
+                # must engage: confidence can never exceed 49 on them.
+                self.assertTrue(out["capped"])
+                self.assertLessEqual(out["score"], 49)
+            self.assertEqual(segs["favorite"]["n"], 3)
+            self.assertEqual(segs["underdog"]["n"], 3)
+            # Learning curve: increasing checkpoints, both metrics.
+            curve = report["learning_curve"]
+            self.assertTrue(curve)
+            self.assertEqual(curve[-1]["after_bets"], 6)
+            self.assertTrue(all("brier" in pt and
+                                "calibration_error" in pt for pt in curve))
+
+
+@unittest.skipUnless(shutil.which("node") and
+                     (REPO_DIR / "src" / "model.js").exists(),
+                     "needs node and the FightLab repo")
+class TrainingDumpNoLeakageTests(unittest.TestCase):
+    """training_dump.mjs: a fight's price never uses later data.
+
+    Proof by truncation: dump the full history, then dump a history
+    with every fight from 2025-01-01 onward REMOVED. Every price in
+    the truncated dump must be identical to the full dump's price for
+    the same fight — future fights cannot change a past price.
+    """
+
+    CUTOFF = "2025-01-01"
+
+    def _full_history(self):
+        merged = ENGINE_DIR / "data" / "history_merged.json"
+        return merged if merged.exists() else REPO_DIR / "src" / "history.json"
+
+    def _truncated(self, td):
+        full = json.loads(self._full_history().read_text())
+        keep = {}
+        events = []
+        for i, e in enumerate(full["events"]):
+            if e["date"] < self.CUTOFF:
+                keep[i] = len(events)
+                events.append(e)
+        fights = [dict(f, e=keep[f["e"]]) for f in full["fights"]
+                  if f["e"] in keep]
+        path = Path(td) / "truncated.json"
+        path.write_text(json.dumps({"fighters": full["fighters"],
+                                    "events": events, "fights": fights}))
+        return path
+
+    def _dump(self, td, history, name):
+        out = Path(td) / name
+        proc = subprocess.run(
+            ["node", str(ENGINE_DIR / "training_dump.mjs"),
+             "--history", str(history), "--out", str(out)],
+            capture_output=True, text=True, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(out.read_text())
+
+    def test_future_fights_cannot_change_past_prices(self):
+        with tempfile.TemporaryDirectory() as td:
+            full = self._dump(td, self._full_history(), "full.json")
+            trunc = self._dump(td, self._truncated(td), "trunc.json")
+            full_by_id = {r["id"]: r for r in full["rows"]}
+            self.assertGreater(len(trunc["rows"]), 100)
+            self.assertLess(len(trunc["rows"]), len(full["rows"]))
+            for r in trunc["rows"]:
+                self.assertLess(r["date"], self.CUTOFF)
+                self.assertIn(r["id"], full_by_id)
+                self.assertAlmostEqual(r["model_p"],
+                                       full_by_id[r["id"]]["model_p"],
+                                       places=9)
+            # And the truncated dump covers exactly the full dump's
+            # pre-cutoff rows — nothing earlier was lost either.
+            pre = [r for r in full["rows"] if r["date"] < self.CUTOFF]
+            self.assertEqual(len(pre), len(trunc["rows"]))
 
 
 if __name__ == "__main__":
