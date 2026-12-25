@@ -188,7 +188,7 @@ const Engine=(()=>{
   if(!feed||!feed.picks.length)return ''
   const rows=rankedPicks().map(p=>{
    const on=!pool.selected||pool.selected.includes(p.pick_id)
-   return '<div class="dk-leg eng-pickrow'+(on?'':' eng-off')+'"><span class="avatar"><span>'+esc(initials(p.selection))+'</span></span><div><b>'+esc(p.selection)+'</b><small>Moneyline · vs '+esc(p.opponent||'')+' · Edge '+pp(p.edge)+' · '+esc(cap(p.segment||''))+'</small></div><strong>'+am(p.odds_american)+'</strong><span class="mini">'+dollars(p.stake*(pool.size/1000))+'</span><button type="button" class="btn '+(on?'subtle':'primary')+'" onclick="Engine.poolToggle('+p.pick_id+')">'+(on?'Unpick':'Include')+'</button></div>'
+   return '<div class="dk-leg eng-pickrow'+(on?'':' eng-off')+'"><span class="avatar"><span>'+esc(initials(p.selection))+'</span></span><div><b>'+esc(p.selection)+'</b><small>Moneyline · vs '+esc(p.opponent||'')+' · Edge '+pp(p.edge)+' · '+esc(cap(p.segment||''))+'</small></div><div class="eng-odds"><strong>'+am(p.odds_american)+'</strong><span class="mini">'+dollars(p.stake*(pool.size/1000))+'</span></div><button type="button" class="btn tiny '+(on?'subtle':'primary')+'" onclick="Engine.poolToggle('+p.pick_id+')">'+(on?'Unpick':'Include')+'</button></div>'
   }).join('')
   return '<div class="eng-set"><div class="eyebrow">The set · ranked by edge</div>'+rows+'</div>'
  }
@@ -228,12 +228,13 @@ const Engine=(()=>{
  }
  function poolPanel(){
   return panel('Pool predictor'+info('pool','pool predictor'),
-   '<div class="eng-pool"><div class="row btw"><div class="row">'
-   +[1000,5000,10000].map(n=>'<button class="btn '+(pool.size===n?'primary':'subtle')+'" onclick="Engine.poolSize('+n+')">$'+num(n)+'</button>').join('')
-   +'<label>Custom pool $<input type="number" min="0" step="50" value="'+pool.size+'" onchange="Engine.poolCustom(this.value)"></label></div>'
-   +'<label>Trials <select onchange="Engine.poolTrials(this.value)">'+opts([[1000,'1,000'],[10000,'10,000'],[100000,'100,000'],[1000000,'1,000,000']],pool.trials)+'</select></label></div>'
+   '<div class="eng-pool"><div class="eng-controls">'
+   +'<div class="eng-field eng-poolfield"><span class="eng-flabel">Pool size</span><div class="eng-ctlrow">'
+   +[1000,5000,10000].map(n=>'<button type="button" class="eng-preset" aria-pressed="'+(pool.size===n)+'" onclick="Engine.poolSize('+n+')">$'+num(n)+'</button>').join('')
+   +'<span class="eng-amt"><i>$</i><input type="number" min="0" step="50" value="'+pool.size+'" aria-label="Custom pool amount" onchange="Engine.poolCustom(this.value)"></span></div></div>'
+   +'<div class="eng-field"><span class="eng-flabel">Trials</span><select class="eng-select" onchange="Engine.poolTrials(this.value)">'+opts([[1000,'1,000'],[10000,'10,000'],[100000,'100,000'],[1000000,'1,000,000']],pool.trials)+'</select></div></div>'
    +poolSetRows()
-   +'<div class="eng-people">'+pool.people.map((p,i)=>'<div class="eng-person"><input type="text" value="'+esc(p.name)+'" aria-label="Name" oninput="Engine.poolName('+i+',this.value)"><label>$<input type="number" min="0" step="10" value="'+p.amount+'" aria-label="Contribution" oninput="Engine.poolAmount('+i+',this.value)"></label><span class="mini" id="engShare'+i+'"></span></div>').join('')+'</div>'
+   +'<div class="eng-people">'+pool.people.map((p,i)=>'<div class="eng-person"><input type="text" value="'+esc(p.name)+'" aria-label="Name" oninput="Engine.poolName('+i+',this.value)"><span class="eng-amt"><i>$</i><input type="number" min="0" step="10" value="'+p.amount+'" aria-label="Contribution" oninput="Engine.poolAmount('+i+',this.value)"></span><span class="mini" id="engShare'+i+'"></span></div>').join('')+'</div>'
    +btn('Pick top bets for me','Engine.pickTop()','primary','bolt')
    +btn('Run pool simulation','Engine.runPool()','primary','sim')
    +'<div id="poolOut">'+(pool.results||note('Runs the selected set at the pool size — stakes scale from the engine’s $1,000 lane stakes, and every pick settles on the model’s own probability. This is a bankroll what-if beside the fight simulator, not a replacement for it.'))+'</div></div>')

@@ -1,25 +1,56 @@
 /* Engine section (agentic-ui) — additions only.
-   Everything visual comes from the app's own styles (panels, tiles,
-   .dk ticket cards, tables). These rules cover only the two things
-   the app has never needed before: pool contributor rows and the
-   pool distribution histogram. Colors use the app's tokens. */
+   Panels, tiles, tables and .btn come from the app's own styles. The
+   pool controls below restate the app's DK ticket control values
+   (dk-cards.css .dk-cash / .dk-tools / .dk-leg) under .eng- names:
+   those rules are scoped to .dk containers, which this panel is not
+   inside, so without this restatement the controls fell back to the
+   global input styles and his label rules and rendered off-idiom. */
+.eng-controls{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-start;justify-content:space-between}
+.eng-field{display:grid;gap:6px}
+.eng-flabel{color:var(--soft);font-size:.86rem;font-weight:560;line-height:1.28}
+.eng-ctlrow{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap}
+.eng-preset{min-height:45px;padding:9px 13px;border-radius:10px;border:1px solid #3b4c63;
+ background:#202c3e;color:#e1eaf6;font-size:.9rem;font-weight:610;line-height:1.25;cursor:pointer;justify-content:center}
+.eng-preset:hover{border-color:#749951;color:var(--g)}
+.eng-preset[aria-pressed="true"]{background:linear-gradient(118deg,#303f24,#243127);border-color:#749951;color:var(--g)}
+.eng-amt{display:flex;align-items:center;background-color:#0a121e;border:1px solid #435771;
+ border-radius:10px;min-height:45px;padding:0 12px}
+.eng-amt:focus-within{border-color:#749951}
+.eng-amt i{font-style:normal;color:var(--soft);font-weight:600;margin-right:3px}
+.eng-amt input{flex:1;min-width:0;background:none;border:none;border-radius:0;padding:9px 0;
+ color:var(--fg);font-size:1.05rem;font-weight:700;min-height:0}
+.eng-amt input:focus{outline:none}
+.eng-poolfield .eng-amt{flex:1 1 128px}
+.eng-poolfield .eng-amt input{width:96px}
+.eng-select{min-height:45px;border:1px solid #435771;border-radius:10px;background-color:#0a121e;
+ color:var(--fg);font-size:1rem;padding-top:9px;padding-bottom:9px}
 .eng-people{display:grid;gap:10px;margin:14px 0}
 .eng-person{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.eng-person input[type=text],.eng-person input[type=number],.eng-pool input[type=number]{
- background:var(--bg);border:1px solid var(--line);border-radius:8px;
- padding:9px 11px;color:inherit;font:inherit;min-height:41px}
-.eng-person input[type=text]{width:170px}
-.eng-person input[type=number]{width:110px}
-.eng-pool input[type=number]{width:120px}
-.eng-pool select{min-height:41px}
+.eng-person input[type=text]{flex:1 1 150px;max-width:340px;min-height:45px;border:1px solid #435771;border-radius:10px;
+ background-color:#0a121e;color:var(--fg);font-size:1rem;padding:9px 12px;min-width:0}
+.eng-person .eng-amt input{width:84px;font-size:1rem}
 .pool-hist{display:flex;align-items:flex-end;gap:2px;height:110px;margin:14px 0 6px}
 .pool-hist i{flex:1;background:#3a3f4a;border-radius:2px 2px 0 0;min-height:2px}
 .pool-hist i.neg{background:#6e3a40}
 .pool-hist i.med{background:var(--g)}
 .eng-set{margin:14px 0}
 .eng-set .eyebrow{margin-bottom:8px}
-.eng-pickrow{gap:10px}
+.eng-pickrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;
+ gap:11px;padding:13px 0;border-bottom:1px dashed #37465c}
+.eng-pickrow:last-child{border-bottom:none}
+.eng-pickrow .avatar{flex:none;width:43px;height:43px;background:linear-gradient(140deg,#425570,#29374b);
+ border:1px solid #53677e;font-size:.97rem;color:#ebf4ff}
+.eng-pickrow b{display:block;font-size:1.015rem;line-height:1.28;letter-spacing:-.012em;font-weight:685}
+.eng-pickrow small{margin-top:3px;font-size:.84rem;color:#b8c5d8}
+.eng-odds{display:grid;justify-items:end;gap:2px}
+.eng-odds strong{font:730 1.32rem/1.1 var(--title);letter-spacing:.009em;color:#d0bcff;white-space:nowrap}
 .eng-pickrow.eng-off{opacity:.45}
+@media(max-width:560px){
+ .eng-controls{flex-direction:column;align-items:stretch}
+ .eng-select{width:100%}
+ .eng-odds strong{font-size:1.12rem}
+ .eng-pickrow{gap:8px}
+}
 /* Hero treatment for the Top bets panel (fork change): his own lime
    token as the accent edge, nothing new introduced. */
 .eng-hero{border-color:var(--g)}
